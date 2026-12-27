@@ -1015,6 +1015,18 @@ fn a_links_left_is_kept() {
 /// An EPUB 3 of `chapters` (file name, body), in reading order, with a
 /// contents entry each. `name` keeps parallel tests' files apart.
 fn epub_of(name: &str, chapters: &[(&str, &str)]) -> std::path::PathBuf {
+    epub_with(name, chapters, "", "", &[])
+}
+
+/// [`epub_of`] with more in the package: `metadata` and `items` go into its
+/// metadata and manifest, and `files` (path in the ZIP, bytes) into the ZIP.
+fn epub_with(
+    name: &str,
+    chapters: &[(&str, &str)],
+    metadata: &str,
+    items: &str,
+    files: &[(&str, Vec<u8>)],
+) -> std::path::PathBuf {
     // A file name as a URL writes it.
     let href = |f: &str| f.replace(' ', "%20").replace('#', "%23");
     let page = |body: &str| {
@@ -1040,6 +1052,9 @@ fn epub_of(name: &str, chapters: &[(&str, &str)]) -> std::path::PathBuf {
         toc.push_str(&format!("<li><a href=\"{link}\">Chapter {i}</a></li>"));
         entries.push((format!("OEBPS/{file}"), page(body).into_bytes()));
     }
+    for (file, bytes) in files {
+        entries.push((file.to_string(), bytes.clone()));
+    }
     entries.push((
         "OEBPS/nav.xhtml".to_string(),
         page(&format!("<nav epub:type=\"toc\"><ol>{toc}</ol></nav>")).into_bytes(),
@@ -1051,8 +1066,8 @@ fn epub_of(name: &str, chapters: &[(&str, &str)]) -> std::path::PathBuf {
              unique-identifier=\"id\"><metadata xmlns:dc=\"http://purl.org/dc/elements/1.1/\">\
              <dc:identifier id=\"id\">kitab-{name}</dc:identifier><dc:title>{name}</dc:title>\
              <dc:language>en</dc:language><meta property=\"dcterms:modified\">2026-01-01T00:00:00Z</meta>\
-             </metadata><manifest><item id=\"nav\" href=\"nav.xhtml\" media-type=\"application/xhtml+xml\" \
-             properties=\"nav\"/>{manifest}</manifest><spine>{spine}</spine></package>"
+             {metadata}</metadata><manifest><item id=\"nav\" href=\"nav.xhtml\" media-type=\"application/xhtml+xml\" \
+             properties=\"nav\"/>{manifest}{items}</manifest><spine>{spine}</spine></package>"
         )
         .into_bytes(),
     ));
@@ -1061,6 +1076,215 @@ fn epub_of(name: &str, chapters: &[(&str, &str)]) -> std::path::PathBuf {
     let path = dir.join(format!("{name}.epub"));
     std::fs::write(&path, stored_zip(&entries)).unwrap();
     path
+}
+
+/// A PNG of `w` × `h` pixels, all red.
+fn red_png(w: u32, h: u32) -> Vec<u8> {
+    use image::ImageEncoder;
+    let pixels = [200u8, 0, 0].repeat((w * h) as usize);
+    let mut out = Vec::new();
+    image::codecs::png::PngEncoder::new(&mut out)
+        .write_image(&pixels, w, h, image::ExtendedColorType::Rgb8)
+        .unwrap();
+    out
+}
+
+/// GitHub #232: a 60 × 80 px picture (45 × 60 pt at its own size).
+const SMALL_PICTURE: &str = "<img alt=\"cover\" src=\"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAADwAAABQCAIAAADKqIEEAAAAWElEQVR42u3OAQ0AAAgDIDWI/aMYyxzfIAF9u5VmKpC0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tHRu+gFa1wGkjjsMMwAAAABJRU5ErkJggg==\"/>";
+
+/// GitHub #232: the one picture on `page`.
+fn the_picture(id: kitab_mupdf::DocId, page: u32) -> kitab_core::RectPt {
+    let all = engine().page_pictures(id, page).unwrap();
+    assert_eq!(all.len(), 1, "page {page}: {all:?}");
+    all[0]
+}
+
+/// GitHub #232: a 3:4 picture that grew to fill `page`, or the room left on it.
+fn fills(r: kitab_core::RectPt, page: kitab_core::SizePt, at_least: f32) {
+    assert!((r.h / r.w - 4.0 / 3.0).abs() < 0.01, "shape kept: {r:?}");
+    assert!(r.x >= 0.0 && r.x + r.w <= page.w + 0.5, "{r:?} in {page:?}");
+    assert!(r.y >= 0.0 && r.y + r.h <= page.h + 0.5, "{r:?} in {page:?}");
+    assert!(
+        r.w > page.w * at_least || r.h > page.h * at_least,
+        "{r:?} in {page:?}"
+    );
+}
+
+/// GitHub #232: a picture at its own 45 × 60 pt.
+fn own_size(r: kitab_core::RectPt) {
+    assert!(
+        (r.w - 45.0).abs() < 0.5 && (r.h - 60.0).abs() < 0.5,
+        "{r:?}"
+    );
+}
+
+/// GitHub #232: a book's cover, its first chapter when that is one picture
+/// and no words, fills the page (keeping its shape) however small the
+/// picture, and again when the page grows. A picture beside words, one the
+/// book sized, and one alone in a later chapter keep their size.
+#[test]
+fn a_cover_picture_fills_the_page() {
+    let img = SMALL_PICTURE;
+    let path = epub_of(
+        "cover-fills",
+        &[
+            ("cover.xhtml", &format!("<div>\n  {img}\n</div>")),
+            ("figure.xhtml", &format!("<p>A figure.</p>{img}")),
+            (
+                "sized.xhtml",
+                &img.replace("<img ", "<img style=\"width:30pt\" "),
+            ),
+            ("ornament.xhtml", &format!("<div>{img}</div>")),
+        ],
+    );
+    let (id, info) = engine().open(&path, None).unwrap();
+    // Growing the cover doesn't push it onto a page of its own.
+    assert_eq!(info.chapter_starts, [0, 1, 2, 3]);
+    fills(the_picture(id, 0), info.page_sizes[0], 0.75);
+    own_size(the_picture(id, 1));
+    let sized = the_picture(id, 2);
+    assert!(
+        (sized.w - 30.0).abs() < 0.5 && (sized.h - 40.0).abs() < 0.5,
+        "{sized:?}"
+    );
+    // Not the cover: a picture alone mid-book stays as the book drew it.
+    own_size(the_picture(id, 3));
+
+    // A larger window: the cover grows with it, now held by the page's height.
+    let large = kitab_core::BookLayout {
+        width: 1200.0,
+        height: 900.0,
+        ..kitab_core::BookLayout::DEFAULT
+    };
+    let info = engine().relayout(id, large).unwrap();
+    assert_eq!(info.chapter_starts, [0, 1, 2, 3]);
+    let cover = the_picture(id, 0);
+    fills(cover, info.page_sizes[0], 0.75);
+    assert!(cover.h > 700.0, "{cover:?}");
+    own_size(the_picture(id, 1));
+    own_size(the_picture(id, 3));
+    engine().close(id);
+    let _ = std::fs::remove_dir_all(path.parent().unwrap());
+}
+
+/// GitHub #232: line breaks and empty paragraphs around a cover, as converted
+/// books often have, still fit on its one page once it grows: no page is
+/// added and the next chapter starts where it did, in wide windows too.
+#[test]
+fn a_cover_with_line_breaks_adds_no_page() {
+    let img = SMALL_PICTURE;
+    let path = epub_of(
+        "cover-breaks",
+        &[
+            (
+                "cover.xhtml",
+                &format!("<div><br/>{img}<br/><br/></div><p><br/></p><p><br/></p>"),
+            ),
+            ("text.xhtml", "<p>The first chapter.</p>"),
+        ],
+    );
+    let (id, info) = engine().open(&path, None).unwrap();
+    assert_eq!(
+        (info.page_count, &info.chapter_starts[..]),
+        (2, &[0, 1][..])
+    );
+    fills(the_picture(id, 0), info.page_sizes[0], 0.5);
+    for (w, h) in [(811.0, 606.0), (1200.0, 900.0), (400.0, 600.0)] {
+        let layout = kitab_core::BookLayout {
+            width: w,
+            height: h,
+            ..kitab_core::BookLayout::DEFAULT
+        };
+        let info = engine().relayout(id, layout).unwrap();
+        assert_eq!(
+            (info.page_count, &info.chapter_starts[..]),
+            (2, &[0, 1][..]),
+            "{w} x {h}"
+        );
+        let cover = the_picture(id, 0);
+        // Below the first line break, and grown into the room left.
+        assert!(
+            cover.y > info.page_sizes[0].h * 0.05,
+            "{w} x {h}: {cover:?}"
+        );
+        fills(cover, info.page_sizes[0], 0.5);
+    }
+    engine().close(id);
+    let _ = std::fs::remove_dir_all(path.parent().unwrap());
+}
+
+/// GitHub #232: a cover that isn't the first chapter is found by the picture
+/// the package calls its cover (EPUB 3 `cover-image`, EPUB 2
+/// `<meta name="cover">`). Another picture alone in a chapter stays.
+#[test]
+fn the_packages_cover_picture_fills_the_page() {
+    let files = [
+        ("OEBPS/images/cover.png", red_png(60, 80)),
+        ("OEBPS/images/plate.png", red_png(60, 80)),
+    ];
+    let chapters: [(&str, &str); 3] = [
+        ("title.xhtml", "<h1>A title page</h1>"),
+        (
+            "cover.xhtml",
+            "<div><img alt=\"cover\" src=\"images/cover.png\"/></div>",
+        ),
+        (
+            "plate.xhtml",
+            "<div><img alt=\"plate\" src=\"images/plate.png\"/></div>",
+        ),
+    ];
+    let pictures = "<item id=\"plate\" href=\"images/plate.png\" media-type=\"image/png\"/>";
+    for (name, metadata, cover_item) in [
+        (
+            "cover-epub3",
+            "",
+            "<item id=\"pic\" href=\"images/cover.png\" media-type=\"image/png\" properties=\"cover-image\"/>",
+        ),
+        (
+            "cover-epub2",
+            "<meta name=\"cover\" content=\"pic\"/>",
+            "<item id=\"pic\" href=\"images/cover.png\" media-type=\"image/png\"/>",
+        ),
+    ] {
+        let path = epub_with(
+            name,
+            &chapters,
+            metadata,
+            &format!("{cover_item}{pictures}"),
+            &files,
+        );
+        let (id, info) = engine().open(&path, None).unwrap();
+        assert_eq!(info.chapter_starts, [0, 1, 2], "{name}");
+        fills(the_picture(id, 1), info.page_sizes[1], 0.75);
+        own_size(the_picture(id, 2));
+        engine().close(id);
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+}
+
+/// GitHub #232: a fixed-layout book's pages keep the sizes the book gave its
+/// pictures; only a flowing book's cover grows.
+#[test]
+fn a_fixed_layout_cover_keeps_its_size() {
+    let img = SMALL_PICTURE;
+    let path = epub_with(
+        "cover-fixed",
+        &[
+            ("cover.xhtml", &format!("<div>{img}</div>")),
+            ("page.xhtml", &format!("<div>{img}</div>")),
+        ],
+        "<meta property=\"rendition:layout\">pre-paginated</meta>\
+         <meta property=\"rendition:viewport\">width=600, height=800</meta>",
+        "",
+        &[],
+    );
+    let (id, info) = engine().open(&path, None).unwrap();
+    assert!(!info.reflowable);
+    assert_eq!(info.page_count, 2);
+    own_size(the_picture(id, 0));
+    own_size(the_picture(id, 1));
+    engine().close(id);
+    let _ = std::fs::remove_dir_all(path.parent().unwrap());
 }
 
 /// GitHub #173 and #145: a soft hyphen a line breaks at is drawn as "-" but
