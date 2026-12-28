@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.71.0] - 2026-12-28
+
+Comics no longer flicker, Markdown can be wider and show pictures from the web, and documents can open with the hand tool on.
+
+Closes GitHub #228, #230, #232, #234, #237, #239 and #241.
+
 ### Added
 - **Documents can open with the hand tool on** (GitHub #237): Settings › Reading › Turning pages › Open documents with the hand tool. Links and form fields now work while the hand tool is on; with Space held, everything still drags the page.
 - **Markdown can be wider** (GitHub #239): Settings › Reading › Markdown width is Normal, or 50 to 100 % of the window, so wide tables need less scrolling.
