@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Documents can open with the hand tool on** (GitHub #237): Settings › Reading › Turning pages › Open documents with the hand tool. Links and form fields now work while the hand tool is on; with Space held, everything still drags the page.
+- **Markdown can be wider** (GitHub #239): Settings › Reading › Markdown width is Normal, Wide or Full width, so wide tables need less scrolling.
+- **Markdown can show pictures from the web** (GitHub #241). They stay blocked until you press Load this file's pictures on one, or turn on Settings › Reading › Load pictures from the web for every file.
+- **The Mac Dock icon's menu lists every open document** (GitHub #241); it named only the one showing. Choosing one brings it to the front.
+
 ### Fixed
 - **Pages of different sizes no longer flicker** (GitHub #234): in a comic at Fit width, a landscape page with a taller portrait page below it was drawn again and again.
 - **Vietnamese accents are drawn in books on Windows** (GitHub #228), however the book's text spells them; letters lost their marks, or showed them apart.

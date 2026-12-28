@@ -147,6 +147,16 @@ const INDEX: &[(Section, &str, &str)] = &[
     ),
     (
         Section::Reading,
+        "Markdown width",
+        "margin margins column wide full narrow line length table tables md",
+    ),
+    (
+        Section::Reading,
+        "Pictures in Markdown",
+        "remote images image web internet online load block blocked badges privacy md",
+    ),
+    (
+        Section::Reading,
         "Code colours",
         "markdown syntax highlighting",
     ),
@@ -173,7 +183,7 @@ const INDEX: &[(Section, &str, &str)] = &[
     (
         Section::Reading,
         "Turning pages",
-        "mouse wheel whole page flip turn next previous notch click tap touch zones edges left right middle comics full page focus mode double click accidental",
+        "mouse wheel whole page flip turn next previous notch click tap touch zones edges left right middle comics full page focus mode double click accidental hand tool drag pan grab default",
     ),
     (
         Section::Reading,

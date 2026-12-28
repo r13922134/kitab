@@ -243,6 +243,16 @@ pub(crate) fn init_native(cx: &mut App) {
     // changes); this one is for when there is none.
     cx.on_action(|_: &Quit, cx| cx.quit());
     cx.on_action(|_: &HideApp, cx| cx.hide());
+    // The window may be behind others, minimised or closed: as a file
+    // opened from Finder does.
+    cx.on_action(|a: &ShowDocument, cx| crate::open_paths(cx, vec![a.path.clone()]));
+    // The last window closed (Kitab keeps running): no document is open.
+    cx.on_window_closed(|cx| {
+        if cx.windows().is_empty() {
+            set_dock(&[], cx);
+        }
+    })
+    .detach();
     cx.on_action(|_: &HideOtherApps, cx| cx.hide_other_apps());
     cx.on_action(|_: &ShowAllApps, cx| cx.unhide_other_apps());
     cx.on_action(|_: &MinimizeWindow, cx| {
@@ -264,6 +274,27 @@ pub(crate) fn set_native(cx: &mut App) {
     if cfg!(target_os = "macos") {
         cx.set_menus(native_menus());
     }
+}
+
+/// A document in the Mac Dock icon's menu (GitHub #241).
+#[derive(Clone, Debug, PartialEq, gpui::Action)]
+#[action(namespace = kitab, no_json)]
+pub(crate) struct ShowDocument {
+    pub path: std::path::PathBuf,
+}
+
+/// macOS: list the open documents in the Dock icon's right-click menu, which
+/// names only the window (the document showing) by itself.
+pub(crate) fn set_dock(docs: &[(gpui::SharedString, std::path::PathBuf)], cx: &mut App) {
+    if cfg!(target_os = "macos") {
+        cx.set_dock_menu(dock_items(docs));
+    }
+}
+
+fn dock_items(docs: &[(gpui::SharedString, std::path::PathBuf)]) -> Vec<OsItem> {
+    docs.iter()
+        .map(|(title, path)| OsItem::action(title.clone(), ShowDocument { path: path.clone() }))
+        .collect()
 }
 
 /// The system menu bar's menus: Kitab, the in-window bar's six, and Window

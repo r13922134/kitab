@@ -109,6 +109,12 @@ pub struct Style {
     pub lookup_lang: String,
     /// Markdown text size in percent (Settings › Reading).
     pub md_text: u16,
+    /// Settings › Reading › Markdown width (GitHub #239).
+    pub md_width: crate::settings::MdWidth,
+    /// Settings › Reading › Load pictures from the web (GitHub #241).
+    pub md_web_pictures: bool,
+    /// Settings › Reading › Open documents with the hand tool (GitHub #237).
+    pub open_with_hand: bool,
     pub open_zoom: crate::settings::OpenZoom,
     /// Pages across for a document opened for the first time (Settings ›
     /// Reading); one opened before comes back as it was read (GitHub #68).
@@ -300,6 +306,9 @@ impl Style {
             lookup_in_kitab: s.lookup_in_kitab,
             lookup_lang: s.lookup_lang.clone(),
             md_text: s.md_text,
+            md_width: s.md_width,
+            md_web_pictures: s.md_web_pictures,
+            open_with_hand: s.open_with_hand,
             open_zoom: s.open_zoom,
             open_spread: s.open_spread,
             wheel_turns_pages: s.wheel_turns_pages,
@@ -446,6 +455,9 @@ impl Style {
             lookup_in_kitab: self.lookup_in_kitab,
             lookup_lang: self.lookup_lang.clone(),
             md_text: self.md_text,
+            md_width: self.md_width,
+            md_web_pictures: self.md_web_pictures,
+            open_with_hand: self.open_with_hand,
             open_zoom: self.open_zoom,
             open_spread: self.open_spread,
             wheel_turns_pages: self.wheel_turns_pages,

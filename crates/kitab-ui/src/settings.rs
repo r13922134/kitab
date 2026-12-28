@@ -112,6 +112,30 @@ impl PageZones {
     }
 }
 
+/// How wide Markdown's text and tables run (Settings › Reading, GitHub #239).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum MdWidth {
+    /// A book's line length, easiest to read.
+    #[default]
+    Normal,
+    Wide,
+    /// The window's width, whatever it is.
+    Full,
+}
+
+impl MdWidth {
+    pub const ALL: [MdWidth; 3] = [Self::Normal, Self::Wide, Self::Full];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Normal => "Normal",
+            Self::Wide => "Wide",
+            Self::Full => "Full width",
+        }
+    }
+}
+
 /// The typeface Markdown is read in (the dock's Aa button, Settings › Reading).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -1024,6 +1048,12 @@ pub struct Settings {
     pub lookup_lang: String,
     /// Markdown's text size in percent (one of `MD_TEXT_SIZES`).
     pub md_text: u16,
+    pub md_width: MdWidth,
+    /// Markdown files show their pictures from the web without asking
+    /// (GitHub #241). Off, each file asks.
+    pub md_web_pictures: bool,
+    /// Documents with pages open with the hand tool on (GitHub #237).
+    pub open_with_hand: bool,
     /// How a document is sized the first time it is opened.
     pub open_zoom: OpenZoom,
     /// Pages across for a document opened for the first time (Settings ›
@@ -1220,6 +1250,9 @@ impl Default for Settings {
             lookup_in_kitab: false,
             lookup_lang: String::new(),
             md_text: 100,
+            md_width: MdWidth::Normal,
+            md_web_pictures: false,
+            open_with_hand: false,
             open_zoom: OpenZoom::FitWidth,
             open_spread: OpenSpread::Single,
             wheel_turns_pages: false,
@@ -1355,6 +1388,9 @@ struct File {
     lookup_lang: String,
     /// Percent.
     md_text_size: u16,
+    md_width: MdWidth,
+    md_web_pictures: bool,
+    open_with_hand: bool,
     open_zoom: OpenZoom,
     open_spread: OpenSpread,
     wheel_turns_pages: bool,
@@ -1545,6 +1581,9 @@ impl From<Settings> for File {
             lookup_in_kitab: s.lookup_in_kitab,
             lookup_lang: s.lookup_lang,
             md_text_size: s.md_text,
+            md_width: s.md_width,
+            md_web_pictures: s.md_web_pictures,
+            open_with_hand: s.open_with_hand,
             open_zoom: s.open_zoom,
             open_spread: s.open_spread,
             wheel_turns_pages: s.wheel_turns_pages,
@@ -1704,6 +1743,9 @@ impl Settings {
             },
             open_zoom: f.open_zoom,
             open_spread: f.open_spread,
+            md_width: f.md_width,
+            md_web_pictures: f.md_web_pictures,
+            open_with_hand: f.open_with_hand,
             wheel_turns_pages: f.wheel_turns_pages,
             fit_page_fills: f.fit_page_fills,
             page_zones: f.page_zones,
@@ -1885,6 +1927,9 @@ mod tests {
             lookup_in_kitab: true,
             lookup_lang: "ja".into(),
             md_text: 175,
+            md_width: MdWidth::Full,
+            md_web_pictures: true,
+            open_with_hand: true,
             open_zoom: OpenZoom::FitPage,
             open_spread: OpenSpread::Book,
             wheel_turns_pages: true,

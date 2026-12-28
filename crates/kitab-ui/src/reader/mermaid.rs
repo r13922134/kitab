@@ -246,6 +246,12 @@ fn raster(
 ) -> Result<(resvg::tiny_skia::Pixmap, f32, f32), String> {
     let options = resvg::usvg::Options {
         fontdb: fonts(),
+        // A picture an SVG names by path or address isn't read: it may come
+        // from the web (`remote_images.rs`). One inside it (data:) is.
+        image_href_resolver: resvg::usvg::ImageHrefResolver {
+            resolve_string: Box::new(|_, _| None),
+            ..Default::default()
+        },
         ..Default::default()
     };
     let tree = resvg::usvg::Tree::from_str(svg, &options).map_err(|e| e.to_string())?;
@@ -298,6 +304,13 @@ pub(super) fn draw_at(
 ) -> Result<(Vec<u8>, u32, u32, f32, f32), String> {
     let svg = layout(src, theme)?;
     let (pixmap, lw, lh) = raster(&svg, want, max_side, max_area, None)?;
+    let (w, h) = (pixmap.width(), pixmap.height());
+    Ok((to_bgra(pixmap), w, h, lw, lh))
+}
+
+/// An SVG picture, drawn as [`draw`] draws a diagram at 100 % zoom.
+pub(super) fn draw_svg(svg: &str) -> Result<(Vec<u8>, u32, u32, f32, f32), String> {
+    let (pixmap, lw, lh) = raster(svg, DENSITY, MAX_SIDE, MAX_SHARP_AREA / 4.0, None)?;
     let (w, h) = (pixmap.width(), pixmap.height());
     Ok((to_bgra(pixmap), w, h, lw, lh))
 }

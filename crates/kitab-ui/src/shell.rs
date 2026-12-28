@@ -237,6 +237,8 @@ pub struct Workspace {
     library: Arc<dyn Library>,
     recent: Vec<RecentItem>,
     tabs: Vec<Entity<Reader>>,
+    /// What the Mac Dock icon's menu lists now.
+    dock_docs: Vec<(SharedString, PathBuf)>,
     /// `None` shows Home.
     active: Option<usize>,
     sidebar: bool,
@@ -533,6 +535,7 @@ impl Workspace {
             library,
             recent: Vec::new(),
             tabs: Vec::new(),
+            dock_docs: Vec::new(),
             active: None,
             sidebar: Style::get(cx).sidebar_open,
             focus,
@@ -1117,10 +1120,27 @@ impl Workspace {
         if self.restore_staging {
             return;
         }
+        self.list_in_dock(cx);
         let tabs = self.session_tabs(cx);
         let library = self.library.clone();
         cx.background_spawn(async move { library.save_session(tabs) })
             .detach();
+    }
+
+    /// The Mac Dock icon's menu lists the documents open now (GitHub #241).
+    fn list_in_dock(&mut self, cx: &mut App) {
+        let docs: Vec<_> = self
+            .tabs
+            .iter()
+            .map(|t| {
+                let r = t.read(cx);
+                (r.title(), r.path.clone())
+            })
+            .collect();
+        if docs != self.dock_docs {
+            menu_bar::set_dock(&docs, cx);
+            self.dock_docs = docs;
+        }
     }
 
     fn session_tabs(&self, cx: &App) -> Vec<SessionTab> {

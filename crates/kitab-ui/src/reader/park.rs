@@ -66,6 +66,7 @@ impl Reader {
         self.tiles.clear();
         if let Some(md) = self.md.as_mut() {
             md.diagrams.release_into(&mut self.preview_released);
+            md.remote.release_into(&mut self.preview_released);
         }
         let mut out = self.cache.take_evicted();
         out.append(&mut self.tiles.take_evicted());

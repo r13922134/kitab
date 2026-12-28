@@ -25,8 +25,25 @@ use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-/// Reading column width at 100 %.
-pub(super) const COLUMN: f32 = 720.0;
+/// Reading column width at 100 %, and with Settings › Reading › Markdown
+/// width at Wide.
+const COLUMN: f32 = 720.0;
+const COLUMN_WIDE: f32 = 1120.0;
+/// The space left and right of the column.
+const SIDE: f32 = 28.0;
+
+/// The reading column's width in pixels, in a reader `room` wide.
+fn column_width(width: crate::settings::MdWidth, scale: f32, room: f32) -> f32 {
+    use crate::settings::MdWidth;
+    let scale = scale.max(0.5);
+    match width {
+        MdWidth::Normal => COLUMN * scale,
+        MdWidth::Wide => COLUMN_WIDE * scale,
+        // Before the first frame the room isn't known.
+        MdWidth::Full if room <= 0.0 => COLUMN * scale,
+        MdWidth::Full => (room - 2.0 * SIDE).max(200.0),
+    }
+}
 /// Body text size at 100 %.
 const BODY: f32 = 16.0;
 /// Nesting drawn before deeper blocks are drawn flat.
@@ -47,6 +64,8 @@ pub(super) struct MdState {
     pub mtime: Option<std::time::SystemTime>,
     /// Drawn Mermaid diagrams (`mermaid.rs`).
     pub diagrams: super::mermaid::Diagrams,
+    /// Pictures from the web, once allowed (`remote_images.rs`).
+    pub remote: super::remote_images::RemotePictures,
     /// Diagrams expanded out of the column, by their key (block << 20),
     /// with their zoom and place (`diagram_view.rs`).
     pub expanded: std::collections::HashMap<u64, super::diagram_view::Pan>,
@@ -104,6 +123,10 @@ struct Draw<'a> {
     /// How HTML around the block aligns it (a README's centred top).
     align: Option<kitab_md::Align>,
     scale: f32,
+    /// The reading column's width, in pixels.
+    column: f32,
+    /// Pictures from the web; `None` while they are blocked.
+    remote: Option<&'a super::remote_images::RemotePictures>,
     dir: &'a Path,
     reader: WeakEntity<Reader>,
     /// Find query and its options, for highlighting.
@@ -335,6 +358,11 @@ impl Reader {
         }
     }
 
+    /// The reading column's width, in pixels.
+    pub(super) fn md_column(&self, cx: &gpui::App) -> f32 {
+        column_width(Style::get(cx).md_width, self.md_scale(), self.viewport.0)
+    }
+
     /// Follow a link in a Markdown document.
     pub(crate) fn md_follow(&mut self, target: &str, cx: &mut Context<Self>) {
         let Some(md) = self.md.as_ref() else { return };
@@ -383,6 +411,7 @@ impl Reader {
     pub(super) fn md_element(&mut self, ix: usize, cx: &mut Context<Self>) -> AnyElement {
         let st = self.shared_style(cx);
         let scale = self.md_scale();
+        let column = self.md_column(cx);
         let Some(md) = self.md.as_ref() else {
             return div().into_any_element();
         };
@@ -424,6 +453,8 @@ impl Reader {
             align: md.doc.aligns.get(ix).copied(),
             st: &st,
             scale,
+            column,
+            remote: (st.md_web_pictures || md.remote.allowed).then_some(&md.remote),
             dir: &md.dir,
             reader: cx.weak_entity(),
             query,
@@ -470,6 +501,7 @@ impl Reader {
             _ => el,
         };
         let last = ix + 1 == md.doc.blocks.len();
+        self.load_wanted_pictures(cx);
         // Read aloud: the block being read is shaded, with a rule beside it.
         let reading = self.speech_block() == Some(ix);
         // Editing: the block with the caret's line is shaded, as the editor
@@ -478,7 +510,7 @@ impl Reader {
         let column = div()
             .w_full()
             // An expanded diagram takes the reader's width.
-            .when(!expanded, |d| d.max_w(px(COLUMN * scale.max(0.5))))
+            .when(!expanded, |d| d.max_w(px(column)))
             .when(caret, |d| {
                 d.relative().child(
                     div()
@@ -504,7 +536,7 @@ impl Reader {
             .w_full()
             .flex()
             .justify_center()
-            .px(px(28.0))
+            .px(px(SIDE))
             .pt(px(if ix == 0 { 40.0 + self.top_inset } else { 0.0 }))
             .pb(px(if last { 120.0 } else { 0.0 }))
             // Dragging a table's column edge: the resize cursor all the way.
@@ -1157,7 +1189,7 @@ fn mermaid_el(d: &Draw, src: &str, cx: &mut Context<Reader>) -> AnyElement {
 
     let Some(pan) = expanded else {
         // In the column: at its own size, or shrunk to it keeping its shape.
-        let column = COLUMN * d.scale.max(0.5);
+        let column = d.column;
         let (full_w, full_h) = (w * d.scale, h * d.scale);
         let shown_w = full_w.min(column);
         let shown_h = full_h * shown_w / full_w.max(1.0);
@@ -1491,7 +1523,7 @@ fn table_el(
     // Bold header text and wide letters run wider than the average: err
     // on the generous side, so a short word never breaks mid-word.
     let char_w = BODY * 0.92 * 0.62 * d.scale;
-    let avail = (COLUMN * d.scale - cols as f32 * 20.0 * d.scale) / char_w;
+    let avail = (d.column - cols as f32 * 20.0 * d.scale) / char_w;
     let shares = column_shares(&longest, &word, avail);
     // Too wide even so: columns as wide as their text (within reason), and
     // the table scrolls sideways in its own box.
@@ -2090,7 +2122,7 @@ fn image_el(d: &Draw, src: &str, alt: &str, size: (Option<f32>, Option<f32>)) ->
     // Its text starts at its own edge: centred text in a box sized to it
     // centres across the whole column and spilled out of the box (a
     // README's centred badges). The box itself goes where the block aligns.
-    let placeholder = |text: String| {
+    let placeholder = |text: String, offer: Option<gpui::Stateful<gpui::Div>>| {
         div()
             .text_left()
             .my(d.px(6.0))
@@ -2102,18 +2134,78 @@ fn image_el(d: &Draw, src: &str, alt: &str, size: (Option<f32>, Option<f32>)) ->
             .text_size(d.px(13.0))
             .text_color(st.c(|c| c.faint))
             .child(text)
+            .children(offer)
             .into_any_element()
     };
     if lower.starts_with("http://") || lower.starts_with("https://") {
+        use super::remote_images::Picture;
         let host = src.split('/').nth(2).unwrap_or(src);
-        return placeholder(if alt.is_empty() {
+        // What's under a placeholder's text: a click on it does `act`, not
+        // what a link around the picture would.
+        let offer =
+            |id: &'static str, label: &str, act: fn(&mut Reader, &str, &mut Context<Reader>)| {
+                let (reader, src) = (d.reader.clone(), src.to_string());
+                div()
+                    .id(d.id(id))
+                    .debug_selector(move || id.into())
+                    .mt(d.px(4.0))
+                    .text_color(st.c(|c| c.accent))
+                    .cursor_pointer()
+                    .child(label.to_string())
+                    .on_mouse_down(gpui::MouseButton::Left, move |_, _, cx: &mut App| {
+                        cx.stop_propagation();
+                        let _ = reader.update(cx, |r, cx| act(r, &src, cx));
+                    })
+            };
+        if let Some(remote) = d.remote {
+            return match remote.picture(src) {
+                Picture::Ready { image, w, h, .. } => {
+                    let el = img(image.clone()).max_w_full().rounded(px(6.0));
+                    // One side given keeps the picture's shape.
+                    match size {
+                        (None, None) => el.w(d.px(*w)),
+                        (Some(iw), None) => el.w(d.px(iw)),
+                        (None, Some(ih)) => el.w(d.px(ih * w / h.max(1.0))),
+                        (Some(iw), Some(ih)) => el.w(d.px(iw)).h(d.px(ih)),
+                    }
+                    .into_any_element()
+                }
+                Picture::Loading => placeholder(
+                    crate::i18n::trf("Loading a picture from {host}…", &[("host", host)]),
+                    None,
+                ),
+                Picture::Failed => placeholder(
+                    crate::i18n::trf(
+                        "The picture from {host} couldn't be loaded.",
+                        &[("host", host)],
+                    ),
+                    Some(offer(
+                        "md-retry-picture",
+                        crate::i18n::tr("Try again"),
+                        |r, src, cx| {
+                            if let Some(md) = r.md.as_mut() {
+                                md.remote.retry(src);
+                                cx.notify();
+                            }
+                        },
+                    )),
+                ),
+            };
+        }
+        let text = if alt.is_empty() {
             crate::i18n::trf("Remote image from {host} is blocked.", &[("host", host)])
         } else {
             crate::i18n::trf(
                 "Remote image from {host} is blocked. {alt}",
                 &[("host", host), ("alt", alt)],
             )
-        });
+        };
+        let load = offer(
+            "md-load-pictures",
+            crate::i18n::tr("Load this file's pictures"),
+            |r, _, cx| r.allow_pictures(cx),
+        );
+        return placeholder(text, Some(load));
     }
     let clean = src.split(['?', '#']).next().unwrap_or(src);
     let path = d.dir.join(super::vault::local_name(d.dir, clean));
@@ -2185,10 +2277,13 @@ fn image_el(d: &Draw, src: &str, alt: &str, size: (Option<f32>, Option<f32>)) ->
             .rounded(px(6.0))
             .into_any_element()
     } else {
-        placeholder(crate::i18n::trf(
-            "Image not found: {what}",
-            &[("what", if alt.is_empty() { src } else { alt })],
-        ))
+        placeholder(
+            crate::i18n::trf(
+                "Image not found: {what}",
+                &[("what", if alt.is_empty() { src } else { alt })],
+            ),
+            None,
+        )
     }
 }
 
@@ -2573,6 +2668,19 @@ pub(super) fn copied_recently(key: u64) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// GitHub #239: Wide and Full width give the text more room than Normal.
+    #[test]
+    fn the_column_follows_the_width_setting() {
+        use crate::settings::MdWidth::{Full, Normal, Wide};
+        assert_eq!(column_width(Normal, 1.0, 1800.0), 720.0);
+        assert_eq!(column_width(Wide, 1.5, 1800.0), 1680.0);
+        // The window's width at any text size.
+        assert_eq!(column_width(Full, 1.0, 1800.0), 1744.0);
+        assert_eq!(column_width(Full, 2.0, 1800.0), 1744.0);
+        // Before the window has a size.
+        assert_eq!(column_width(Full, 1.0, 0.0), 720.0);
+    }
 
     #[test]
     fn table_columns_get_room_by_what_they_hold() {

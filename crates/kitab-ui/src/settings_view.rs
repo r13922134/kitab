@@ -1170,6 +1170,17 @@ fn reading(ws: &WeakEntity<Workspace>, st: &Style, hex: &HexState, window: &Wind
                 .flex_col()
                 .gap(px(8.0))
                 .child(well_row(
+                    "Open documents with the hand tool",
+                    "Dragging moves the page instead of selecting text; links and form fields still work. The dock's hand switches it for one document. Documents already open stay as they are.",
+                    switch(
+                        "open-with-hand",
+                        st.open_with_hand,
+                        st,
+                        change(ws, |s: &mut Style| s.open_with_hand = !s.open_with_hand),
+                    ),
+                    st,
+                ))
+                .child(well_row(
                     "Mouse wheel turns whole pages",
                     "A notch of the wheel goes to the next or previous page (a pair side by side), as the arrow keys do. A page taller than the window shows its rest first. A touchpad still scrolls.",
                     switch(
@@ -1426,6 +1437,44 @@ fn reading(ws: &WeakEntity<Workspace>, st: &Style, hex: &HexState, window: &Wind
                     st,
                 ))
                 .into_any_element(),
+            st,
+        ))
+        .child(group(
+            "Markdown width",
+            Some("How wide Markdown's text and tables run: a book's line length, wider, or the whole window."),
+            div()
+                .id("md-width")
+                .flex()
+                .child(segmented(
+                    crate::settings::MdWidth::ALL
+                        .into_iter()
+                        .map(|v| {
+                            (
+                                SharedString::from(v.label()),
+                                st.md_width == v,
+                                change(ws, move |s: &mut Style| s.md_width = v),
+                            )
+                        })
+                        .collect(),
+                    st,
+                ))
+                .into_any_element(),
+            st,
+        ))
+        .child(group(
+            "Pictures in Markdown",
+            None,
+            well_row(
+                "Load pictures from the web",
+                "Shows a Markdown file's web pictures without asking. Each site they come from sees your IP address and that you opened them. Off, Kitab blocks them and offers Load pictures for one file at a time.",
+                switch(
+                    "md-web-pictures",
+                    st.md_web_pictures,
+                    st,
+                    change(ws, |s: &mut Style| s.md_web_pictures = !s.md_web_pictures),
+                ),
+                st,
+            ),
             st,
         ))
         .child(group(

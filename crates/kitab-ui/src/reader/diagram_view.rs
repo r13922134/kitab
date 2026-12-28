@@ -623,10 +623,10 @@ impl Reader {
         // it, zoomed a step from the size it had there, centred.
         if let Target::Inline(key) = target {
             let scale = self.md_scale();
+            let column = self.md_column(cx);
             let viewport = self.viewport;
             let Some(md) = self.md.as_mut() else { return };
             if let std::collections::hash_map::Entry::Vacant(slot) = md.expanded.entry(key) {
-                let column = super::markdown::COLUMN * scale.max(0.5);
                 let start = (w * scale).min(column) / w.max(1.0);
                 let (sw, sh) = frame_size(viewport, w, h, scale);
                 let view = View::centred(start, w, h, sw, sh)

@@ -23,6 +23,7 @@ mod form;
 pub mod kinds;
 mod minimap;
 mod recover;
+mod remote_images;
 pub use bookmarks::BookmarkRow;
 pub use dock::TOP_INSET;
 pub use info::human_size;
@@ -350,6 +351,9 @@ pub struct Reader {
     /// The hand tool (the dock's hand, or Ctrl+K): dragging moves the page
     /// instead of selecting text.
     hand: bool,
+    /// The pointer is over a form field, which the hand tool lets a press
+    /// through to, as it does to a link.
+    over_field: bool,
     /// Space is held: the hand works until it's let go. `true` once it was
     /// used, so letting go doesn't also move down a screen.
     space_hand: Option<bool>,
@@ -751,7 +755,8 @@ impl Reader {
             bar_fade: Default::default(),
             md_weights: Default::default(),
             pan_x: 0.0,
-            hand: false,
+            hand: Style::get(cx).open_with_hand,
+            over_field: false,
             space_hand: None,
             hand_drag: None,
             autoscroll: None,
@@ -1149,6 +1154,7 @@ impl Reader {
                         edit: Some(editor),
                         mtime,
                         diagrams: Default::default(),
+                        remote: Default::default(),
                         expanded: Default::default(),
                         code_scroll: Default::default(),
                         col_widths: Default::default(),
@@ -1331,6 +1337,7 @@ impl Reader {
                         edit: None,
                         mtime,
                         diagrams: Default::default(),
+                        remote: Default::default(),
                         expanded: Default::default(),
                         code_scroll: Default::default(),
                         col_widths: Default::default(),
@@ -1981,7 +1988,8 @@ impl Reader {
 
     /// The hand is out: the hand tool, or Space held.
     pub fn hand_on(&self) -> bool {
-        (self.hand || self.space_hand.is_some()) && self.status == Status::Open
+        // Markdown has no pages to drag: the tool stays out of its way there.
+        (self.hand && self.md.is_none() || self.space_hand.is_some()) && self.status == Status::Open
     }
 
     /// The dock's hand, or Ctrl+K › Hand tool.
@@ -4060,7 +4068,8 @@ impl Reader {
         self.autoscroll_step(window, cx);
         // Markdown's text units are collected afresh as the blocks draw,
         // and the scroll bar's estimate is worked out again.
-        if self.md.is_some() {
+        if let Some(md) = self.md.as_mut() {
+            md.remote.frame += 1;
             self.md_sel.units.borrow_mut().clear();
             self.md_weights.forget_frame();
         }
@@ -4625,6 +4634,10 @@ impl Reader {
                         .then_some((e.position, false));
                         if e.button == MouseButton::Left
                             && r.hand_on()
+                            // Links and form fields work under the hand
+                            // tool; with Space held, everything drags.
+                            && (r.space_hand.is_some()
+                                || r.hover_link.is_none() && !r.over_field)
                             && !on_bar
                             && r.list.viewport_bounds().contains(&e.position)
                         {

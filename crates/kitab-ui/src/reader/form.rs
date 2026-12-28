@@ -470,6 +470,7 @@ impl Reader {
                     } else {
                         CursorStyle::PointingHand
                     })
+                    .on_hover(cx.listener(|r, over: &bool, _, _| r.over_field = *over))
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(move |r, _, window, cx| {

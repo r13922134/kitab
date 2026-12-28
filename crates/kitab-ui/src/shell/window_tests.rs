@@ -288,6 +288,61 @@ fn form_window(cx: &mut TestAppContext) -> (Entity<Workspace>, &mut VisualTestCo
     (ws, cx)
 }
 
+/// GitHub #237: documents can open with the hand tool on. A form field still
+/// takes its press, a drag elsewhere moves the page, and Markdown, which has
+/// no pages to drag, keeps selecting text.
+#[gpui::test]
+fn documents_open_with_the_hand_tool(cx: &mut TestAppContext) {
+    let (ws, cx) = window(cx, true, |s| s.open_with_hand = true);
+    let r = reader(&ws, cx);
+    assert!(r.read_with(cx, |r, _| r.hand_on()));
+    let top = |cx: &mut VisualTestContext| {
+        let state = r.read_with(cx, |r, _| r.reading_state()).expect("open");
+        let Locator::Fixed { page, y, .. } = state.locator;
+        (page, y)
+    };
+    let before = top(cx);
+    let at = point(px(600.0), px(600.0));
+    cx.simulate_mouse_move(at, None, Modifiers::default());
+    cx.simulate_mouse_down(at, gpui::MouseButton::Left, Modifiers::default());
+    let up = point(px(600.0), px(400.0));
+    cx.simulate_mouse_move(up, gpui::MouseButton::Left, Modifiers::default());
+    cx.simulate_mouse_up(up, gpui::MouseButton::Left, Modifiers::default());
+    settle(cx);
+    assert!(top(cx) > before, "the drag moved the page: {:?}", top(cx));
+
+    r.update(cx, |r, cx| {
+        r.jump(0, cx);
+        r.set_zoom_mode(kitab_core::ZoomMode::Custom(0.6), cx)
+    });
+    settle(cx);
+    press("form-field-0", cx);
+    press("form-choice-3", cx);
+    assert_eq!(
+        filled(&ws, cx),
+        [crate::recovery::Value::Choice("Four".into())]
+    );
+}
+
+/// A Markdown file with a picture from the web, called `name`.
+fn web_picture_file(name: &str) -> String {
+    let path = std::env::temp_dir().join(format!("kitab-{name}-{}.md", std::process::id()));
+    std::fs::write(&path, "Text\n\n![A chart](https://example.invalid/a.png)\n").expect("written");
+    path.to_string_lossy().into_owned()
+}
+
+/// GitHub #237 and #241: Markdown has no pages to drag, so the hand tool
+/// leaves its text alone. A web picture is blocked, and offers to load.
+#[gpui::test]
+fn markdown_has_no_hand_and_blocks_web_pictures(cx: &mut TestAppContext) {
+    let file = web_picture_file("blocked");
+    let (ws, cx) = window_on(cx, Some(&file), |s| s.open_with_hand = true);
+    let r = reader(&ws, cx);
+    assert!(r.read_with(cx, |r, _| r.is_markdown() && !r.hand_on()));
+    assert!(cx.debug_bounds("md-load-pictures").is_some());
+    let _ = std::fs::remove_file(&file);
+}
+
 /// The values filled in and not saved yet.
 fn filled(ws: &Entity<Workspace>, cx: &mut VisualTestContext) -> Vec<crate::recovery::Value> {
     reader(ws, cx)
