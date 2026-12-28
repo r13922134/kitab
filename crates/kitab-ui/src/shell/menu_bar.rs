@@ -243,9 +243,7 @@ pub(crate) fn init_native(cx: &mut App) {
     // changes); this one is for when there is none.
     cx.on_action(|_: &Quit, cx| cx.quit());
     cx.on_action(|_: &HideApp, cx| cx.hide());
-    // The window may be behind others, minimised or closed: as a file
-    // opened from Finder does.
-    cx.on_action(|a: &ShowDocument, cx| crate::open_paths(cx, vec![a.path.clone()]));
+    on_show_document(cx);
     // The last window closed (Kitab keeps running): no document is open.
     cx.on_window_closed(|cx| {
         if cx.windows().is_empty() {
@@ -281,6 +279,19 @@ pub(crate) fn set_native(cx: &mut App) {
 #[action(namespace = kitab, no_json)]
 pub(crate) struct ShowDocument {
     pub path: std::path::PathBuf,
+}
+
+/// Bring the chosen document to the front. The window may be behind others,
+/// minimised or closed: as a file opened from Finder does.
+///
+/// Deferred: with Kitab in front the action arrives while its window is being
+/// updated, and `open_paths` would take a window it can't reach for a closed
+/// one and open a second (GitHub #244).
+pub(crate) fn on_show_document(cx: &mut App) {
+    cx.on_action(|a: &ShowDocument, cx| {
+        let path = a.path.clone();
+        cx.defer(move |cx| crate::open_paths(cx, vec![path]));
+    });
 }
 
 /// macOS: list the open documents in the Dock icon's right-click menu, which

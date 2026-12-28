@@ -362,6 +362,38 @@ fn asciidoc_follows_the_reading_width(cx: &mut TestAppContext) {
     let _ = std::fs::remove_file(&path);
 }
 
+/// GitHub #244: choosing a document in the Mac Dock menu with Kitab in front
+/// opened a second window on it, and the other documents seemed to close.
+#[gpui::test]
+fn the_dock_menu_shows_a_document_in_the_same_window(cx: &mut TestAppContext) {
+    let (ws, cx) = window(cx, false, |_| {});
+    let docs = ["Cargo.toml", "src/lib.rs", "src/shell.rs", "src/style.rs"].map(in_crate);
+    ws.update_in(cx, |ws, window, cx| {
+        for d in &docs {
+            ws.open_tab(d.clone(), window, cx);
+        }
+    });
+    cx.update(|window, cx| {
+        let main = window.window_handle().downcast().expect("a workspace");
+        cx.set_global(crate::MainWindow(main));
+        cx.set_global(crate::Opener {
+            engine: Arc::new(Blank),
+            library: Arc::new(Shelves),
+        });
+        super::menu_bar::on_show_document(cx);
+    });
+    settle(cx);
+    let path = docs[1].clone();
+    cx.update(|window, cx| {
+        window.dispatch_action(Box::new(super::menu_bar::ShowDocument { path }), cx)
+    });
+    settle(cx);
+    assert_eq!(cx.update(|_, cx| cx.windows().len()), 1);
+    ws.read_with(cx, |ws, _| {
+        assert_eq!((ws.tabs.len(), ws.active), (4, Some(1)));
+    });
+}
+
 /// The values filled in and not saved yet.
 fn filled(ws: &Entity<Workspace>, cx: &mut VisualTestContext) -> Vec<crate::recovery::Value> {
     reader(ws, cx)
