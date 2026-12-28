@@ -30,6 +30,19 @@ fn page_sizes(path: &std::path::Path) -> Vec<SizePt> {
     if path.ends_with("long.pdf") {
         sizes.resize(600, sizes[0]);
     }
+    if path.ends_with("comic.pdf") {
+        sizes = vec![
+            SizePt {
+                w: 663.0,
+                h: 1024.0
+            };
+            PAGES as usize
+        ];
+        sizes[4] = SizePt {
+            w: 1326.0,
+            h: 1024.0,
+        };
+    }
     sizes
 }
 
@@ -83,7 +96,10 @@ impl DocEngine for Blank {
     ) -> Result<DocInfo, String> {
         Ok(book(layout.width < 600.0))
     }
-    fn render(&self, _: crate::DocHandle, _: RenderRequest) -> Result<Option<Bitmap>, String> {
+    fn render(&self, _: crate::DocHandle, req: RenderRequest) -> Result<Option<Bitmap>, String> {
+        if COMIC.with(|c| c.get()) {
+            return Ok(Some(comic_page(&req)));
+        }
         // Fields are read once their page has a picture.
         Ok(Some(Bitmap {
             width: 1,
@@ -169,6 +185,64 @@ impl DocEngine for Blank {
     fn merge(&self, _: &[(PathBuf, Option<String>)], _: &std::path::Path) -> Result<u32, String> {
         Err("blank".into())
     }
+}
+
+thread_local! {
+    /// [`Blank`] draws the comic's pages at their real size, and counts them.
+    static COMIC: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static DRAWN: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// A page of "comic.pdf" as large as asked for.
+fn comic_page(req: &RenderRequest) -> Bitmap {
+    let drawn = DRAWN.with(|d| {
+        d.set(d.get() + 1);
+        d.get()
+    });
+    // Pages pushing each other out are drawn without end: fail, don't hang.
+    assert!(drawn < 100, "pages are drawn again and again");
+    let s = page_sizes(std::path::Path::new("comic.pdf"))[req.page as usize];
+    let (width, height) = (
+        (s.w * req.scale).ceil() as u32,
+        (s.h * req.scale).ceil() as u32,
+    );
+    Bitmap {
+        width,
+        height,
+        bgra: vec![255; width as usize * height as usize * 4],
+    }
+}
+
+/// GitHub #234: at fit width a comic's landscape page is half as tall as the
+/// portrait ones after it. The cache was sized by the page at the top, so
+/// those pushed each other out and were drawn again and again (flicker).
+#[gpui::test]
+fn pages_of_mixed_sizes_stay_drawn(cx: &mut TestAppContext) {
+    COMIC.with(|c| c.set(true));
+    let (ws, cx) = window_on(cx, Some("comic.pdf"), |_| {});
+    // A large window, as in the report.
+    cx.simulate_resize(size(px(1890.0), px(956.0)));
+    let r = reader(&ws, cx);
+    r.update(cx, |r, cx| {
+        r.set_zoom_mode(kitab_core::ZoomMode::FitWidth, cx)
+    });
+    for (page, down) in [(3, 0.0), (4, 0.0), (4, 500.0), (4, 700.0), (3, 900.0)] {
+        r.update(cx, |r, cx| {
+            r.jump(page, cx);
+            r.scroll_by_for_test(down, cx);
+        });
+        for _ in 0..4 {
+            settle(cx);
+        }
+        let before = DRAWN.with(|d| d.get());
+        assert!(before > 0, "pages are drawn");
+        for _ in 0..4 {
+            settle(cx);
+        }
+        let again = DRAWN.with(|d| d.get()) - before;
+        assert_eq!(again, 0, "standing still at page {page}, {down} px down");
+    }
+    COMIC.with(|c| c.set(false));
 }
 
 /// Page one's form: drop-downs at the foot of the paper, the second taking

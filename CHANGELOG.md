@@ -8,6 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- **Pages of different sizes no longer flicker** (GitHub #234): in a comic at Fit width, a landscape page with a taller portrait page below it was drawn again and again.
+- **Vietnamese accents are drawn in books on Windows** (GitHub #228), however the book's text spells them; letters lost their marks, or showed them apart.
 - **Faint PDF watermarks keep their opacity** (GitHub #230). Some masked images drawn in Multiply mode appeared almost solid and obscured the text underneath.
 - **A book's cover fills the page** (GitHub #232): an EPUB cover that is one small picture grew no larger than the picture, so it sat in the top corner of a large page. The cover (the book's first chapter, or the one showing the picture the book names as its cover) now grows to fit the page when it is one picture and no words, keeping its shape and without adding a page. Other chapters and fixed-layout books are drawn as before.
 

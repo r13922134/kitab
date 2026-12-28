@@ -138,7 +138,7 @@ const ZOOM_STEPS: &[f32] = &[
 ];
 /// Rendered pages kept per tab (bytes), at least.
 // The floor of the rendered-page cache. It always grows to hold the pages
-// on screen and the next three (see the budget in `layout`), so this only
+// on screen and their neighbours (see `cache_need`), so this only
 // decides how many pages further away are kept: 32 MB is a few at a typical
 // size. 96 MB kept up to ~16 pages that were drawn again in 20 ms anyway,
 // each costing RAM for its pixels as well as GPU memory.
@@ -1671,6 +1671,54 @@ impl Reader {
         (self.leads().get(next).copied() == Some(lead as u32)).then_some(next)
     }
 
+    /// How tall page `ix`'s row is, with the gap under it.
+    fn row_height(&self, ix: usize) -> f32 {
+        let lead = self.row_lead(ix);
+        let h = |p: usize| self.page_size(p).h * self.px_per_pt(p);
+        let tallest = h(lead).max(self.row_partner(lead).map_or(0.0, h));
+        (tallest + self.page_gap).max(1.0)
+    }
+
+    /// The last page within `room` pixels below the row page `top` is in,
+    /// that row being scrolled almost out of sight.
+    fn rows_down(&self, top: usize, room: f32) -> usize {
+        let last = self.page_count().saturating_sub(1);
+        let end = |ix: usize| {
+            let lead = self.row_lead(ix);
+            self.row_partner(lead).unwrap_or(lead)
+        };
+        let mut at = end(top.min(last));
+        let mut left = room;
+        while left > 0.0 && at < last {
+            at = end(at + 1);
+            left -= self.row_height(at);
+        }
+        at
+    }
+
+    /// Bytes the cache must hold so no page on screen pushes out another:
+    /// the rows on screen, the page after them (drawn ahead) and the row
+    /// before (just left, so turning back never redraws; scrolling up, the
+    /// other way round). At fit width on a large high-DPI screen one page
+    /// alone is ~30 MB.
+    fn cache_need(&self, top: usize, scale_factor: f32) -> usize {
+        let last = self.page_count().saturating_sub(1);
+        let lo = self.row_lead(self.row_lead(top).saturating_sub(1));
+        let hi = (self.rows_down(top, self.viewport.1) + 1).min(last);
+        let bytes = (lo..=hi)
+            .map(|p| {
+                let s = self.page_size(p);
+                let ppt = self.px_per_pt(p);
+                let (dev, _) =
+                    tiles::picture_scale(ppt * scale_factor, s.w * ppt, s.h * ppt, scale_factor);
+                // Rounded up: a picture's sides are whole pixels.
+                ((s.w * dev).ceil() * (s.h * dev).ceil() * 4.0) as usize
+            })
+            .fold(0, usize::saturating_add);
+        // Each page's quick, soft picture is kept beside its sharp one.
+        bytes.saturating_add(bytes / 8)
+    }
+
     /// Each page's row lead for the view mode and pages now (`spreads.rs`),
     /// worked out again only when they change.
     fn leads(&self) -> Rc<[u32]> {
@@ -2215,6 +2263,13 @@ impl Reader {
             self.remember(self.spot());
         }
         self.go_to_page(page, cx);
+    }
+
+    /// Scroll `down` pixels at once.
+    #[cfg(test)]
+    pub fn scroll_by_for_test(&mut self, down: f32, cx: &mut Context<Self>) {
+        self.list.scroll_by(px(down));
+        cx.notify();
     }
 
     fn remember(&mut self, spot: Spot) {
@@ -4090,45 +4145,17 @@ impl Reader {
                 self.last_top = top;
                 self.scrolled = true;
             }
-            let lo = top as u64;
-            // In two pages and book view a row holds two pages (the list has
-            // an item per page, the partner's empty), so rows on screen count
-            // twice: counting them as pages kept too few in the cache, and
-            // the pages on screen were drawn again and again.
-            let lead = self.row_lead(lo as usize);
-            let row_pages = [Some(lead), self.row_partner(lead)];
-            let per_row = row_pages.iter().flatten().count().max(1) as u64;
-            let row_h = row_pages
-                .iter()
-                .flatten()
-                .map(|&p| self.page_size(p).h * self.px_per_pt(p))
-                .fold(0.0, f32::max);
-            let page_h = (row_h + self.page_gap).max(1.0);
-            let rows = (self.viewport.1 / page_h).ceil() as u64 + 1;
-            let on_screen = rows * per_row;
-            let hi = (lo + on_screen).min(self.page_count().saturating_sub(1) as u64);
-            self.visible
-                .store((hi << 32) | lo, std::sync::atomic::Ordering::Relaxed);
-
-            // The cache must hold the pages on screen and the next ones,
-            // whatever the window and screen: at fit width on a large
-            // high-DPI screen one page is ~30 MB, and a fixed 64 MB evicted
-            // pages still on screen while scrolling (they flickered as they
-            // were drawn again).
-            let page_bytes = row_pages
-                .iter()
-                .flatten()
-                .map(|&p| {
-                    let s = self.page_size(p);
-                    let dev = self.px_per_pt(p) * window.scale_factor();
-                    (s.w * dev) * (s.h * dev) * 4.0
-                })
-                .fold(0.0, f32::max);
-            // On screen, the one drawn ahead, and the row just left (so
-            // turning back never redraws). Each is a texture of tens of
-            // megabytes on a large screen; a third spare one was rarely
-            // shown again before it was drawn anyway.
-            let need = (page_bytes as usize).saturating_mul((on_screen + 1 + per_row) as usize);
+            // The pages on screen are walked row by row at their own sizes:
+            // guessing them from the top page alone kept too few in the cache
+            // where sizes are mixed (a comic's landscape page above portrait
+            // ones), and pages on screen pushed each other out and were drawn
+            // again without end (GitHub #234).
+            let hi = self.rows_down(top, self.viewport.1);
+            self.visible.store(
+                ((hi as u64) << 32) | top as u64,
+                std::sync::atomic::Ordering::Relaxed,
+            );
+            let need = self.cache_need(top, window.scale_factor());
             self.cache.set_budget(CACHE_BUDGET.max(need));
         }
         let page = self.current_page();
