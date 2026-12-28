@@ -147,8 +147,8 @@ const INDEX: &[(Section, &str, &str)] = &[
     ),
     (
         Section::Reading,
-        "Markdown width",
-        "margin margins column wide full narrow percent line length table tables md",
+        "Reading width",
+        "markdown asciidoc adoc document margin margins column wide full narrow percent line length table tables md",
     ),
     (
         Section::Reading,
@@ -495,6 +495,9 @@ mod tests {
                 .iter()
                 .any(|(_, t)| *t == "Turning pages")
         );
+        for q in ["markdown width", "asciidoc", "adoc width"] {
+            assert!(matches(q).iter().any(|(_, t)| *t == "Reading width"), "{q}");
+        }
         assert!(matches("   ").is_empty());
         assert!(matches("zzzz").is_empty());
     }

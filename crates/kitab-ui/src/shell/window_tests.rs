@@ -343,6 +343,25 @@ fn markdown_has_no_hand_and_blocks_web_pictures(cx: &mut TestAppContext) {
     let _ = std::fs::remove_file(&file);
 }
 
+/// Reading width is for AsciiDoc as well as Markdown.
+#[gpui::test]
+fn asciidoc_follows_the_reading_width(cx: &mut TestAppContext) {
+    let path = std::env::temp_dir().join(format!("kitab-width-{}.adoc", std::process::id()));
+    std::fs::write(&path, "= Title\n\nSome text.\n").expect("written");
+    let file = path.to_string_lossy().into_owned();
+    let (ws, cx) = window_on(cx, Some(&file), |s| s.md_width = 50);
+    let r = reader(&ws, cx);
+    let column = |cx: &mut VisualTestContext| r.read_with(cx, |r, cx| r.md_column(cx));
+    let half = column(cx);
+    ws.update(cx, |ws, cx| {
+        ws.change_style(&|s: &mut Style| s.md_width = 100, cx)
+    });
+    settle(cx);
+    let full = column(cx);
+    assert!(full > half * 1.5, "50 %: {half}, 100 %: {full}");
+    let _ = std::fs::remove_file(&path);
+}
+
 /// The values filled in and not saved yet.
 fn filled(ws: &Entity<Workspace>, cx: &mut VisualTestContext) -> Vec<crate::recovery::Value> {
     reader(ws, cx)

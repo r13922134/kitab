@@ -1440,8 +1440,8 @@ fn reading(ws: &WeakEntity<Workspace>, st: &Style, hex: &HexState, window: &Wind
             st,
         ))
         .child(group(
-            "Markdown width",
-            Some("How wide Markdown's text and tables run. Normal is a book's line length; the rest are a share of the window."),
+            "Reading width",
+            Some("For Markdown and AsciiDoc files: how wide their text and tables run. Normal is a book's line length; the rest are a share of the window. Books have margins of their own, below."),
             div()
                 .id("md-width")
                 .flex()

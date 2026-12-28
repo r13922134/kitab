@@ -109,7 +109,7 @@ pub struct Style {
     pub lookup_lang: String,
     /// Markdown text size in percent (Settings › Reading).
     pub md_text: u16,
-    /// Settings › Reading › Markdown width (GitHub #239).
+    /// Settings › Reading › Reading width (GitHub #239).
     pub md_width: u16,
     /// Settings › Reading › Load pictures from the web (GitHub #241).
     pub md_web_pictures: bool,

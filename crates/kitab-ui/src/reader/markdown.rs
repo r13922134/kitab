@@ -25,7 +25,7 @@ use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-/// Reading column width at 100 %, when Settings › Reading › Markdown width
+/// Reading column width at 100 %, when Settings › Reading › Reading width
 /// is Normal.
 const COLUMN: f32 = 720.0;
 /// The space left and right of the column.
@@ -358,7 +358,7 @@ impl Reader {
     }
 
     /// The reading column's width, in pixels.
-    pub(super) fn md_column(&self, cx: &gpui::App) -> f32 {
+    pub(crate) fn md_column(&self, cx: &gpui::App) -> f32 {
         column_width(Style::get(cx).md_width, self.md_scale(), self.viewport.0)
     }
 

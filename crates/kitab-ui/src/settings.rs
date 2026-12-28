@@ -112,7 +112,7 @@ impl PageZones {
     }
 }
 
-/// Markdown widths on offer (Settings › Reading, GitHub #239), in percent of
+/// Markdown and AsciiDoc widths on offer (Settings › Reading, GitHub #239), in percent of
 /// the window. [`MD_WIDTH_NORMAL`] keeps a book's line length instead.
 pub const MD_WIDTHS: [u16; 7] = [MD_WIDTH_NORMAL, 50, 60, 70, 80, 90, 100];
 pub const MD_WIDTH_NORMAL: u16 = 0;
@@ -1029,7 +1029,7 @@ pub struct Settings {
     pub lookup_lang: String,
     /// Markdown's text size in percent (one of `MD_TEXT_SIZES`).
     pub md_text: u16,
-    /// How wide Markdown runs (one of `MD_WIDTHS`).
+    /// How wide Markdown and AsciiDoc run (one of `MD_WIDTHS`).
     pub md_width: u16,
     /// Markdown files show their pictures from the web without asking
     /// (GitHub #241). Off, each file asks.
