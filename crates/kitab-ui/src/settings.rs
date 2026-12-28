@@ -112,29 +112,10 @@ impl PageZones {
     }
 }
 
-/// How wide Markdown's text and tables run (Settings › Reading, GitHub #239).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum MdWidth {
-    /// A book's line length, easiest to read.
-    #[default]
-    Normal,
-    Wide,
-    /// The window's width, whatever it is.
-    Full,
-}
-
-impl MdWidth {
-    pub const ALL: [MdWidth; 3] = [Self::Normal, Self::Wide, Self::Full];
-
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Normal => "Normal",
-            Self::Wide => "Wide",
-            Self::Full => "Full width",
-        }
-    }
-}
+/// Markdown widths on offer (Settings › Reading, GitHub #239), in percent of
+/// the window. [`MD_WIDTH_NORMAL`] keeps a book's line length instead.
+pub const MD_WIDTHS: [u16; 7] = [MD_WIDTH_NORMAL, 50, 60, 70, 80, 90, 100];
+pub const MD_WIDTH_NORMAL: u16 = 0;
 
 /// The typeface Markdown is read in (the dock's Aa button, Settings › Reading).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -1048,7 +1029,8 @@ pub struct Settings {
     pub lookup_lang: String,
     /// Markdown's text size in percent (one of `MD_TEXT_SIZES`).
     pub md_text: u16,
-    pub md_width: MdWidth,
+    /// How wide Markdown runs (one of `MD_WIDTHS`).
+    pub md_width: u16,
     /// Markdown files show their pictures from the web without asking
     /// (GitHub #241). Off, each file asks.
     pub md_web_pictures: bool,
@@ -1250,7 +1232,7 @@ impl Default for Settings {
             lookup_in_kitab: false,
             lookup_lang: String::new(),
             md_text: 100,
-            md_width: MdWidth::Normal,
+            md_width: MD_WIDTH_NORMAL,
             md_web_pictures: false,
             open_with_hand: false,
             open_zoom: OpenZoom::FitWidth,
@@ -1388,7 +1370,7 @@ struct File {
     lookup_lang: String,
     /// Percent.
     md_text_size: u16,
-    md_width: MdWidth,
+    md_width: u16,
     md_web_pictures: bool,
     open_with_hand: bool,
     open_zoom: OpenZoom,
@@ -1743,7 +1725,12 @@ impl Settings {
             },
             open_zoom: f.open_zoom,
             open_spread: f.open_spread,
-            md_width: f.md_width,
+            // One Kitab doesn't offer is Normal.
+            md_width: if MD_WIDTHS.contains(&f.md_width) {
+                f.md_width
+            } else {
+                MD_WIDTH_NORMAL
+            },
             md_web_pictures: f.md_web_pictures,
             open_with_hand: f.open_with_hand,
             wheel_turns_pages: f.wheel_turns_pages,
@@ -1927,7 +1914,7 @@ mod tests {
             lookup_in_kitab: true,
             lookup_lang: "ja".into(),
             md_text: 175,
-            md_width: MdWidth::Full,
+            md_width: 80,
             md_web_pictures: true,
             open_with_hand: true,
             open_zoom: OpenZoom::FitPage,
@@ -2122,6 +2109,14 @@ mod tests {
             Settings::from_json(&long).expect("parses").md_font.len(),
             200
         );
+    }
+
+    #[test]
+    fn md_width_defaults_to_normal_and_falls_back() {
+        let width = |json| Settings::from_json(json).expect("parses").md_width;
+        assert_eq!(width("{}"), MD_WIDTH_NORMAL);
+        assert_eq!(width(r#"{"md_width": 70}"#), 70);
+        assert_eq!(width(r#"{"md_width": 300}"#), MD_WIDTH_NORMAL);
     }
 
     #[test]

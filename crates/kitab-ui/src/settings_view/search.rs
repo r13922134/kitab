@@ -148,7 +148,7 @@ const INDEX: &[(Section, &str, &str)] = &[
     (
         Section::Reading,
         "Markdown width",
-        "margin margins column wide full narrow line length table tables md",
+        "margin margins column wide full narrow percent line length table tables md",
     ),
     (
         Section::Reading,

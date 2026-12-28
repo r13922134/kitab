@@ -25,24 +25,23 @@ use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-/// Reading column width at 100 %, and with Settings › Reading › Markdown
-/// width at Wide.
+/// Reading column width at 100 %, when Settings › Reading › Markdown width
+/// is Normal.
 const COLUMN: f32 = 720.0;
-const COLUMN_WIDE: f32 = 1120.0;
 /// The space left and right of the column.
 const SIDE: f32 = 28.0;
+/// A share of the window is never narrower than this, if there is room.
+const COLUMN_MIN: f32 = 360.0;
 
-/// The reading column's width in pixels, in a reader `room` wide.
-fn column_width(width: crate::settings::MdWidth, scale: f32, room: f32) -> f32 {
-    use crate::settings::MdWidth;
-    let scale = scale.max(0.5);
-    match width {
-        MdWidth::Normal => COLUMN * scale,
-        MdWidth::Wide => COLUMN_WIDE * scale,
-        // Before the first frame the room isn't known.
-        MdWidth::Full if room <= 0.0 => COLUMN * scale,
-        MdWidth::Full => (room - 2.0 * SIDE).max(200.0),
+/// The reading column's width in pixels, in a reader `room` wide: `width`
+/// is one of `settings::MD_WIDTHS`.
+fn column_width(width: u16, scale: f32, room: f32) -> f32 {
+    // Before the first frame the room isn't known.
+    if width == crate::settings::MD_WIDTH_NORMAL || room <= 0.0 {
+        return COLUMN * scale.max(0.5);
     }
+    let most = (room - 2.0 * SIDE).max(200.0);
+    (room * f32::from(width) / 100.0).max(COLUMN_MIN).min(most)
 }
 /// Body text size at 100 %.
 const BODY: f32 = 16.0;
@@ -2669,17 +2668,20 @@ pub(super) fn copied_recently(key: u64) -> bool {
 mod tests {
     use super::*;
 
-    /// GitHub #239: Wide and Full width give the text more room than Normal.
+    /// GitHub #239: Normal follows the text size, the rest the window.
     #[test]
     fn the_column_follows_the_width_setting() {
-        use crate::settings::MdWidth::{Full, Normal, Wide};
-        assert_eq!(column_width(Normal, 1.0, 1800.0), 720.0);
-        assert_eq!(column_width(Wide, 1.5, 1800.0), 1680.0);
-        // The window's width at any text size.
-        assert_eq!(column_width(Full, 1.0, 1800.0), 1744.0);
-        assert_eq!(column_width(Full, 2.0, 1800.0), 1744.0);
+        assert_eq!(column_width(0, 1.0, 1800.0), 720.0);
+        assert_eq!(column_width(0, 1.5, 1800.0), 1080.0);
+        assert_eq!(column_width(50, 1.0, 1800.0), 900.0);
+        assert_eq!(column_width(80, 2.0, 1800.0), 1440.0);
+        // All of it but the margins.
+        assert_eq!(column_width(100, 1.0, 1800.0), 1744.0);
+        // Half of a small window is still wide enough to read.
+        assert_eq!(column_width(50, 1.0, 600.0), 360.0);
+        assert_eq!(column_width(50, 1.0, 300.0), 244.0);
         // Before the window has a size.
-        assert_eq!(column_width(Full, 1.0, 0.0), 720.0);
+        assert_eq!(column_width(100, 1.0, 0.0), 720.0);
     }
 
     #[test]

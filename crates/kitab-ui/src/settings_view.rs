@@ -1441,16 +1441,20 @@ fn reading(ws: &WeakEntity<Workspace>, st: &Style, hex: &HexState, window: &Wind
         ))
         .child(group(
             "Markdown width",
-            Some("How wide Markdown's text and tables run: a book's line length, wider, or the whole window."),
+            Some("How wide Markdown's text and tables run. Normal is a book's line length; the rest are a share of the window."),
             div()
                 .id("md-width")
                 .flex()
                 .child(segmented(
-                    crate::settings::MdWidth::ALL
+                    crate::settings::MD_WIDTHS
                         .into_iter()
                         .map(|v| {
                             (
-                                SharedString::from(v.label()),
+                                if v == crate::settings::MD_WIDTH_NORMAL {
+                                    crate::i18n::tr("Normal").into()
+                                } else {
+                                    SharedString::from(format!("{v} %"))
+                                },
                                 st.md_width == v,
                                 change(ws, move |s: &mut Style| s.md_width = v),
                             )

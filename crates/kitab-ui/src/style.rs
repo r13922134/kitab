@@ -110,7 +110,7 @@ pub struct Style {
     /// Markdown text size in percent (Settings › Reading).
     pub md_text: u16,
     /// Settings › Reading › Markdown width (GitHub #239).
-    pub md_width: crate::settings::MdWidth,
+    pub md_width: u16,
     /// Settings › Reading › Load pictures from the web (GitHub #241).
     pub md_web_pictures: bool,
     /// Settings › Reading › Open documents with the hand tool (GitHub #237).
