@@ -717,6 +717,7 @@ struct WindowInvalidatorInner {"""),
     mupdf_epub_hash_names()
     mupdf_link_margins()
     mupdf_comic_pages()
+    mupdf_cover_picture()
 
 
 def password_store_patch() -> None:
@@ -2448,6 +2449,226 @@ def mupdf_comic_pages() -> None:
         s = s.replace(old, new)
     path.write_text(s, encoding="utf8", newline="")
     print("patched MuPDF: comic pages")
+
+
+def mupdf_cover_picture() -> None:
+    """MuPDF draws a book's picture at its own size, made smaller to fit the
+    page but never larger, so a small cover sat in the top corner of a large
+    page (GitHub #232). A flowing EPUB's cover now grows to fit the page,
+    keeping its shape.
+
+    The cover is the first spine document, or the one whose markup names the
+    file of the package's cover picture (manifest `properties="cover-image"`,
+    or EPUB 2 `<meta name="cover">`). It grows only when it holds one picture
+    and no words, the book gave that picture no width or height, and the
+    chapter is one page: the picture takes the room left on that page, so
+    line breaks and empty paragraphs around it still fit and no page is
+    added. If the grown chapter doesn't fit after all, it is laid out again
+    as MuPDF does. An inline SVG counts as one picture, whatever it draws,
+    its own text included. Other chapters, other formats and fixed-layout
+    books (`rendition:layout` pre-paginated) are laid out as before."""
+    html = ROOT / "vendor" / "mupdf-sys-0.8.0" / "mupdf" / "source" / "html"
+    edits = {
+        "html-imp.h": [
+            ("\tfz_html_box *root;\n} fz_html_tree;\n",
+             "\tfz_html_box *root;\n"
+             "\t/* Kitab: GitHub #232, see kitab_grow_cover in html-layout.c. */\n"
+             "\tint kitab_cover; /* an EPUB's cover chapter */\n"
+             "\tfz_html_flow *kitab_alone; /* its one picture, while it grows */\n"
+             "\tfloat kitab_room; /* how much taller that picture may be */\n"
+             "} fz_html_tree;\n"),
+        ],
+        "html-layout.c": [
+            ("\thb_buffer_t *hb_buf;\n\tfz_html_restarter *restart;\n} layout_data;\n",
+             "\thb_buffer_t *hb_buf;\n\tfz_html_restarter *restart;\n"
+             "\tfz_html_flow *alone; /* Kitab: see kitab_grow_cover. */\n"
+             "\tfloat room;\n"
+             "} layout_data;\n"
+             "\n"
+             "/* Kitab: count the pictures under box, or 2 once there is a word. */\n"
+             "static void kitab_find_alone(fz_html_box *box, fz_html_flow **image, int *count)\n"
+             "{\n"
+             "\tfz_html_flow *node;\n"
+             "\tfor (; box && *count < 2; box = box->next)\n"
+             "\t{\n"
+             "\t\tif (box->type == BOX_FLOW)\n"
+             "\t\t\tfor (node = box->u.flow.head; node && *count < 2; node = node->next)\n"
+             "\t\t\t{\n"
+             "\t\t\t\tif (node->type == FLOW_IMAGE)\n"
+             "\t\t\t\t{\n"
+             "\t\t\t\t\t*image = node;\n"
+             "\t\t\t\t\t++*count;\n"
+             "\t\t\t\t}\n"
+             "\t\t\t\telse if (node->type == FLOW_WORD && node->content.text[0])\n"
+             "\t\t\t\t\t*count = 2;\n"
+             "\t\t\t}\n"
+             "\t\tif (box->down)\n"
+             "\t\t\tkitab_find_alone(box->down, image, count);\n"
+             "\t}\n"
+             "}\n"),
+            ("\t\t\ts = fz_min(xs, ys);\n\t\t\tnode->w = node->w * s;\n\t\t\tnode->h = node->h * s;\n",
+             "\t\t\ts = fz_min(xs, ys);\n\t\t\tnode->w = node->w * s;\n\t\t\tnode->h = node->h * s;\n"
+             "\n"
+             "\t\t\t/* Kitab: a cover's one picture grows into the room left on\n"
+             "\t\t\t * its page, keeping its shape (see kitab_grow_cover), and\n"
+             "\t\t\t * stays on its line however the line is indented. */\n"
+             "\t\t\tif (node == ld->alone && node->w > 0 && node->h > 0 && max_w - fz_max(indent, 0) > 0 && max_h > 0 &&\n"
+             "\t\t\t\tnode->box->style->width.unit == N_AUTO && node->box->style->height.unit == N_AUTO)\n"
+             "\t\t\t{\n"
+             "\t\t\t\ts = fz_min(fz_min((max_w - fz_max(indent, 0)) / node->w, max_h / node->h), (node->h + ld->room) / node->h);\n"
+             "\t\t\t\tif (s > 1)\n"
+             "\t\t\t\t{\n"
+             "\t\t\t\t\tnode->w = fz_min(node->w * s, max_w);\n"
+             "\t\t\t\t\tnode->h = fz_min(node->h * s, max_h);\n"
+             "\t\t\t\t}\n"
+             "\t\t\t}\n"),
+            ("\t\tld.restart = restart;\n\t\tld.page[T] = start_y;\n",
+             "\t\tld.restart = restart;\n"
+             "\t\tif (!restart)\n"
+             "\t\t{\n"
+             "\t\t\tld.alone = tree->kitab_alone;\n"
+             "\t\t\tld.room = tree->kitab_room;\n"
+             "\t\t}\n"
+             "\t\tld.page[T] = start_y;\n"),
+            ("void\nfz_layout_html(fz_context *ctx, fz_html *html, float w, float h, float em)\n",
+             "/* Kitab: GitHub #232. An EPUB's cover chapter (epub-doc.c sets\n"
+             " * kitab_cover) that is one page holding one picture and no words, laid\n"
+             " * out as MuPDF does, is laid out again with that picture grown into the\n"
+             " * room left at the bottom of the page. If the chapter no longer fits on\n"
+             " * one page, the picture gets less room; after three tries it is laid out\n"
+             " * as MuPDF does. A chapter never gains a page. */\n"
+             "static void\n"
+             "kitab_grow_cover(fz_context *ctx, fz_html *html, float em)\n"
+             "{\n"
+             "\tfz_html_tree *tree = &html->tree;\n"
+             "\tfz_html_flow *image = NULL;\n"
+             "\tint count = 0, tries;\n"
+             "\tfloat b = tree->root->s.layout.b;\n"
+             "\n"
+             "\tif (!tree->kitab_cover || html->page_h <= 0 || !tree->root->down)\n"
+             "\t\treturn;\n"
+             "\tkitab_find_alone(tree->root->down, &image, &count);\n"
+             "\tif (count != 1 || b <= 0 || b >= html->page_h)\n"
+             "\t\treturn;\n"
+             "\ttree->kitab_alone = image;\n"
+             "\ttree->kitab_room = html->page_h - b;\n"
+             "\tfor (tries = 0; tries < 3; ++tries)\n"
+             "\t{\n"
+             "\t\tfz_restartable_layout_html(ctx, tree, 0, 0, html->page_w, html->page_h, em, NULL);\n"
+             "\t\tb = tree->root->s.layout.b;\n"
+             "\t\tif (b <= html->page_h)\n"
+             "\t\t\treturn;\n"
+             "\t\ttree->kitab_room -= b - html->page_h;\n"
+             "\t\tif (tree->kitab_room <= 0)\n"
+             "\t\t\tbreak;\n"
+             "\t}\n"
+             "\ttree->kitab_alone = NULL;\n"
+             "\ttree->kitab_room = 0;\n"
+             "\tfz_restartable_layout_html(ctx, tree, 0, 0, html->page_w, html->page_h, em, NULL);\n"
+             "}\n"
+             "\n"
+             "void\nfz_layout_html(fz_context *ctx, fz_html *html, float w, float h, float em)\n"),
+            ("\tfz_restartable_layout_html(ctx, &html->tree, 0, 0, html->page_w, html->page_h, em, NULL);\n",
+             "\thtml->tree.kitab_alone = NULL; /* Kitab: GitHub #232 */\n"
+             "\thtml->tree.kitab_room = 0;\n"
+             "\tfz_restartable_layout_html(ctx, &html->tree, 0, 0, html->page_w, html->page_h, em, NULL);\n"
+             "\tkitab_grow_cover(ctx, html, em);\n"),
+        ],
+        "epub-doc.c": [
+            ("\tchar *user_css; /* Kitab: this book's own. */\n",
+             "\tchar *user_css; /* Kitab: this book's own. */\n"
+             "\tchar *kitab_cover_image; /* Kitab: the cover picture's file name. */\n"
+             "\tint kitab_fixed; /* Kitab: a fixed-layout book. */\n"),
+            ("\tfz_free(ctx, doc->user_css);\n",
+             "\tfz_free(ctx, doc->user_css);\n\tfz_free(ctx, doc->kitab_cover_image);\n"),
+            ("static void\nepub_parse_header(fz_context *ctx, epub_document *doc)\n",
+             "/* Kitab: GitHub #232. A flowing book's cover grows to fit the page\n"
+             " * (kitab_grow_cover in html-layout.c): note whether the book is fixed\n"
+             " * layout, and the file name of the picture the package calls its cover. */\n"
+             "static void\n"
+             "kitab_find_cover(fz_context *ctx, epub_document *doc, fz_xml *package, fz_xml *metadata, fz_xml *manifest, fz_xml *spine)\n"
+             "{\n"
+             "\tfz_xml *x;\n"
+             "\tconst char *href = NULL, *name;\n"
+             "\n"
+             "\tfor (x = fz_xml_find_dfs(package, \"meta\", \"property\", NULL); x; x = fz_xml_find_next_dfs(x, \"meta\", \"property\", NULL))\n"
+             "\t{\n"
+             "\t\tconst char *text = fz_xml_text(fz_xml_down(x));\n"
+             "\t\tif (!strcmp(fz_xml_att(x, \"property\"), \"rendition:layout\") && text && strstr(text, \"pre-paginated\"))\n"
+             "\t\t\tdoc->kitab_fixed = 1;\n"
+             "\t}\n"
+             "\tfor (x = fz_xml_find_down(spine, \"itemref\"); x; x = fz_xml_find_next(x, \"itemref\"))\n"
+             "\t{\n"
+             "\t\tconst char *props = fz_xml_att(x, \"properties\");\n"
+             "\t\tif (props && strstr(props, \"rendition:layout-pre-paginated\"))\n"
+             "\t\t\tdoc->kitab_fixed = 1;\n"
+             "\t}\n"
+             "\tfor (x = fz_xml_find_down(manifest, \"item\"); x && !href; x = fz_xml_find_next(x, \"item\"))\n"
+             "\t{\n"
+             "\t\tconst char *props = fz_xml_att(x, \"properties\");\n"
+             "\t\tif (props && strstr(props, \"cover-image\"))\n"
+             "\t\t\thref = fz_xml_att(x, \"href\");\n"
+             "\t}\n"
+             "\tif (!href && metadata)\n"
+             "\t\thref = rel_path_from_idref(manifest, fz_xml_att(fz_xml_find_down_match(metadata, \"meta\", \"name\", \"cover\"), \"content\"));\n"
+             "\tif (href)\n"
+             "\t{\n"
+             "\t\tname = strrchr(href, '/');\n"
+             "\t\tname = name ? name + 1 : href;\n"
+             "\t\tif (*name)\n"
+             "\t\t\tdoc->kitab_cover_image = fz_strdup(ctx, name);\n"
+             "\t}\n"
+             "}\n"
+             "\n"
+             "static void\nepub_parse_header(fz_context *ctx, epub_document *doc)\n"),
+            ("\t\tspine = fz_xml_find_down(package, \"spine\");\n",
+             "\t\tspine = fz_xml_find_down(package, \"spine\");\n"
+             "\t\tkitab_find_cover(ctx, doc, package, metadata, manifest, spine);\n"),
+            ("static fz_html *\nepub_parse_chapter(",
+             "/* Kitab: whether a chapter's markup names the file `name` (in quotes,\n"
+             " * alone or after a \"/\"). */\n"
+             "static int\n"
+             "kitab_names_file(fz_buffer *buf, const char *name)\n"
+             "{\n"
+             "\tsize_t n = name ? strlen(name) : 0;\n"
+             "\tsize_t i;\n"
+             "\n"
+             "\tif (!buf || !n || buf->len <= n + 1)\n"
+             "\t\treturn 0;\n"
+             "\tfor (i = 1; i + n < buf->len; ++i)\n"
+             "\t{\n"
+             "\t\tunsigned char a = buf->data[i - 1], z = buf->data[i + n];\n"
+             "\t\tif ((a == '/' || a == '\"' || a == '\\'') && (z == '\"' || z == '\\'') &&\n"
+             "\t\t\t!memcmp(buf->data + i, name, n))\n"
+             "\t\t\treturn 1;\n"
+             "\t}\n"
+             "\treturn 0;\n"
+             "}\n"
+             "\n"
+             "static fz_html *\nepub_parse_chapter("),
+            ("\tfz_try(ctx)\n\t\thtml = fz_parse_html(ctx, doc->set, zip, base_uri, buf, doc->user_css, 1, 1, 0);\n",
+             "\tfz_try(ctx)\n"
+             "\t{\n"
+             "\t\thtml = fz_parse_html(ctx, doc->set, zip, base_uri, buf, doc->user_css, 1, 1, 0);\n"
+             "\t\t/* Kitab: GitHub #232, see kitab_find_cover. */\n"
+             "\t\thtml->tree.kitab_cover = !doc->kitab_fixed &&\n"
+             "\t\t\t(ch->number == 0 || kitab_names_file(buf, doc->kitab_cover_image));\n"
+             "\t}\n"),
+        ],
+    }
+    # Check every anchor before writing any file, so a failed run leaves
+    # MuPDF as it was.
+    texts = {name: (html / name).read_text(encoding="utf8") for name in edits}
+    for name, pairs in edits.items():
+        s = texts[name]
+        for old, new in pairs:
+            if s.count(old) != 1:
+                sys.exit(f"{name}: cover-picture patch anchor not found once: {old[:60]!r}")
+            s = s.replace(old, new)
+        texts[name] = s
+    for name, s in texts.items():
+        (html / name).write_text(s, encoding="utf8", newline="")
+    print("patched MuPDF: a book's cover fills the page")
 
 
 def glyph_offsets_backport() -> None:
