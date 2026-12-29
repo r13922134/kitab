@@ -8414,10 +8414,11 @@ impl Workspace {
             s.md_font = font.into();
             s.md_custom = true;
         };
-        self.font_menu(at, current, set, window, cx);
+        self.font_menu(at, None, current, set, window, cx);
     }
 
-    /// Settings › Reading › Books › Other font: the same list (GitHub #220).
+    /// Settings › Reading › Books › Other font: the same list (GitHub #220),
+    /// with the way back to the book's own fonts at its top (GitHub #233).
     pub(crate) fn book_font_menu(
         &mut self,
         at: Point<Pixels>,
@@ -8435,20 +8436,31 @@ impl Workspace {
                 s.book_style.face = BookFace::Other(name);
             }
         };
-        self.font_menu(at, current, set, window, cx);
+        let own = MenuItem::new(
+            "Book's own",
+            self.on_ws(cx, |ws, _, cx| {
+                ws.change_style(&|s: &mut Style| s.book_style.face = BookFace::Book, cx)
+            }),
+        )
+        .checked(Style::get(cx).book_style.face == BookFace::Book);
+        self.font_menu(at, Some(own), current, set, window, cx);
     }
 
-    /// Every font on the computer, `current` checked; `set` takes the one
-    /// picked.
+    /// Every font on the computer, `current` checked, under `first` if there
+    /// is one; `set` takes the one picked.
     fn font_menu(
         &mut self,
         at: Point<Pixels>,
+        first: Option<MenuItem>,
         current: Option<String>,
         set: fn(&mut Style, &str),
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let mut items = Vec::new();
+        if let Some(first) = first {
+            items.extend([first, MenuItem::Separator]);
+        }
         for name in font_names(cx) {
             let checked = current.as_deref() == Some(name.as_str());
             let pick = name.clone();

@@ -122,6 +122,15 @@ impl BookStyle {
         let mut css = String::new();
         if let Some(family) = self.face.family() {
             css.push_str(&format!("* {{ font-family: {family} !important }}\n"));
+            // Code, key names and program output stay monospaced, whatever
+            // the text is set in (GitHub #233). The rules for what's inside
+            // them keep `*` off a coloured word of code.
+            if self.face != BookFace::Mono {
+                css.push_str(
+                    "pre, code, kbd, samp, tt, pre *, code *, kbd *, samp *, tt * \
+                     { font-family: Courier !important }\n",
+                );
+            }
         }
         if let Some(line) = self.line_spacing {
             css.push_str(&format!(
@@ -442,6 +451,24 @@ mod book_style_tests {
         assert!(css.contains("line-height: 1.60 !important"));
         assert!(css.contains("@page { margin: 2.00em }"));
         assert!(css.contains("color: #d9d9dd !important"));
+    }
+
+    /// GitHub #233.
+    #[test]
+    fn code_stays_monospaced_in_another_typeface() {
+        let css = |face| {
+            BookStyle {
+                face,
+                ..BookStyle::DEFAULT
+            }
+            .css()
+        };
+        let own = BookFace::Other(FontName::new("Literata").expect("a name"));
+        for face in [BookFace::Serif, BookFace::Sans, own] {
+            assert!(css(face).contains("pre *, code *"), "{face:?}");
+        }
+        assert!(!css(BookFace::Mono).contains("code"), "Mono is one already");
+        assert_eq!(css(BookFace::Book), "");
     }
 
     #[test]

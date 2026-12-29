@@ -1531,6 +1531,38 @@ fn a_book_is_set_in_a_font_of_your_own() {
     let _ = std::fs::remove_dir_all(path.parent().unwrap());
 }
 
+/// GitHub #233: in a typeface of the reader's choice, code stays monospaced,
+/// its coloured words too, while the text around it changes.
+#[test]
+fn code_in_a_book_stays_monospaced_in_another_typeface() {
+    use kitab_core::{BookFace, BookLayout, BookStyle};
+    let shows = |name: &str, body: &str| {
+        let path = epub_of(name, &[("a.xhtml", body)]);
+        let (id, _) = engine().open(&path, None).unwrap();
+        let faces = [BookFace::Book, BookFace::Sans].map(|face| {
+            let style = BookStyle {
+                face,
+                ..BookStyle::DEFAULT
+            };
+            let layout = BookLayout {
+                style,
+                ..BookLayout::DEFAULT
+            };
+            engine().relayout(id, layout).unwrap();
+            page_one(id).bgra
+        });
+        engine().close(id);
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+        faces
+    };
+    let [book, sans] = shows("face-text", "<p>Milli <span>willow</span></p>");
+    assert!(book != sans, "the text changes");
+    let code = "<pre>Milli <span>willow</span></pre>\
+                <pre><code>il <b><i>wm</i></b></code></pre>";
+    let [book, sans] = shows("face-code", code);
+    assert!(book == sans, "code doesn't");
+}
+
 /// GitHub #174: a phrase a page break splits is found once, at any size.
 #[test]
 fn a_phrase_split_between_two_pages_is_found() {
