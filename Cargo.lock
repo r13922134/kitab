@@ -3586,6 +3586,7 @@ dependencies = [
 name = "kitab-cli"
 version = "1.71.0"
 dependencies = [
+ "embed-resource",
  "kitab-core",
  "kitab-mupdf",
  "kitab-os",
@@ -3652,6 +3653,7 @@ dependencies = [
 name = "kitab-shell"
 version = "1.71.0"
 dependencies = [
+ "embed-resource",
  "kitab-os",
  "windows 0.61.3",
  "windows-core 0.61.2",

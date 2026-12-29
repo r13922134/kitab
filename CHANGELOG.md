@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 - **Markdown width is now called Reading width** (Settings › Reading), because it applies to AsciiDoc files too. Its description says which files it's for, and searching Settings for "asciidoc" finds it.
+- **Every Kitab file for Windows now names its product and version** in its file properties, the `kitab` command and the Explorer thumbnail DLL included. Code signing needs this.
 
 ## [1.71.0] - 2026-12-28
 

@@ -24,7 +24,7 @@ BEGIN
             VALUE "InternalName", "kitab"
             VALUE "LegalCopyright", "AGPL-3.0-or-later"
             VALUE "OriginalFilename", "kitab.exe"
-            VALUE "ProductName", "Kitab"
+            VALUE "ProductName", "Kitab Reader"
             VALUE "ProductVersion", KITAB_VERSION
         END
     END
