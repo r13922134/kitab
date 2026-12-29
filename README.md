@@ -379,7 +379,7 @@ Signed downloads on every platform are the plan. [Supporting the project](#suppo
 
 ## Support
 
-This project is free and open source. If it saves you time, you can support [Team 21](https://t21.dev) on [Patreon](https://www.patreon.com/triptex). It pays for code signing, app store fees and servers. In Bangladesh? You can support in taka on [SupportKori](https://www.supportkori.com/triptex).
+This project is free and open source. If it saves you time, you can support [Team 21](https://t21.dev) on [Patreon](https://www.patreon.com/triptex), monthly or with a [one-time payment](https://www.patreon.com/triptex/posts/support-kitab-175253963). It pays for code signing, app store fees and servers. In Bangladesh? You can support in taka on [SupportKori](https://www.supportkori.com/triptex).
 
 Curious what else we make? Every Team 21 app is listed at [tools.t21.dev](https://tools.t21.dev/).
 
