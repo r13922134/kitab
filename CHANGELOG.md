@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - **The Mac Dock menu switches to the document you choose** (GitHub #244); with Kitab in front it opened a second window with only that document, so the others seemed to close.
+- **The window opens at the size you left it on Linux with Wayland** (GitHub #238). It was saved, but the next start used the default size.
 
 ### Changed
 - **Markdown width is now called Reading width** (Settings › Reading), because it applies to AsciiDoc files too. Its description says which files it's for, and searching Settings for "asciidoc" finds it.

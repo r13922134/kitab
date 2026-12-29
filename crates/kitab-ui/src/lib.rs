@@ -208,31 +208,47 @@ fn saved_bounds(
     p: settings::WindowPlace,
     cx: &App,
 ) -> Option<(WindowBounds, Option<gpui::DisplayId>)> {
-    if !(p.x.is_finite() && p.y.is_finite() && p.w >= 320.0 && p.h >= 240.0) {
-        return None;
-    }
-    let b = Bounds::new(gpui::point(px(p.x), px(p.y)), size(px(p.w), px(p.h)));
-    let title = Bounds::new(b.origin, size(b.size.width, px(40.0)));
-    // The screen it's on: GPUI opens the window on that display (it puts
-    // bounds outside the display it was given back on the primary one).
-    // The monitor under its centre (as GPUI decides), else one showing
-    // enough of its title bar to grab.
     let displays = cx.displays();
-    let display = displays
-        .iter()
-        .find(|d| d.bounds().contains(&b.center()))
-        .or_else(|| {
-            displays.iter().find(|d| {
-                let o = d.bounds().intersect(&title);
-                f32::from(o.size.width) >= 120.0 && f32::from(o.size.height) >= 20.0
-            })
-        })?;
+    let screens: Vec<_> = displays.iter().map(|d| d.bounds()).collect();
+    let (b, on) = place_on(p, &screens)?;
     let bounds = if p.maximized {
         WindowBounds::Maximized(b)
     } else {
         WindowBounds::Windowed(b)
     };
-    Some((bounds, Some(display.id())))
+    Some((bounds, on.map(|ix| displays[ix].id())))
+}
+
+/// `p` as bounds, and which of `screens` it's on: GPUI opens the window on
+/// that display (it puts bounds outside the display it was given back on the
+/// primary one). `None` when it's on none of them.
+fn place_on(
+    p: settings::WindowPlace,
+    screens: &[Bounds<gpui::Pixels>],
+) -> Option<(Bounds<gpui::Pixels>, Option<usize>)> {
+    if !(p.x.is_finite() && p.y.is_finite() && p.w >= 320.0 && p.h >= 240.0) {
+        return None;
+    }
+    let b = Bounds::new(gpui::point(px(p.x), px(p.y)), size(px(p.w), px(p.h)));
+    // Wayland names its screens only once the event loop runs, after this
+    // window has opened. It also places windows itself, so the size is all
+    // there is to bring back (GitHub #238).
+    if screens.is_empty() {
+        return Some((b, None));
+    }
+    let title = Bounds::new(b.origin, size(b.size.width, px(40.0)));
+    // The monitor under its centre (as GPUI decides), else one showing
+    // enough of its title bar to grab.
+    let on = screens
+        .iter()
+        .position(|d| d.contains(&b.center()))
+        .or_else(|| {
+            screens.iter().position(|d| {
+                let o = d.intersect(&title);
+                f32::from(o.size.width) >= 120.0 && f32::from(o.size.height) >= 20.0
+            })
+        })?;
+    Some((b, Some(on)))
 }
 
 /// The window's place to save: its normal bounds (also while maximised or
@@ -374,5 +390,46 @@ fn open_window(
             true
         }
         Err(_) => false,
+    }
+}
+
+#[cfg(test)]
+mod place_tests {
+    use super::*;
+
+    fn screen(x: f32, y: f32, w: f32, h: f32) -> Bounds<gpui::Pixels> {
+        Bounds::new(gpui::point(px(x), px(y)), size(px(w), px(h)))
+    }
+
+    fn place(x: f32, y: f32, w: f32, h: f32) -> settings::WindowPlace {
+        settings::WindowPlace {
+            x,
+            y,
+            w,
+            h,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn the_window_goes_back_to_the_screen_it_was_on() {
+        let screens = [
+            screen(0.0, 0.0, 1920.0, 1080.0),
+            screen(1920.0, 0.0, 1280.0, 1024.0),
+        ];
+        let on = |p| place_on(p, &screens).map(|(_, on)| on);
+        assert_eq!(on(place(100.0, 100.0, 900.0, 700.0)), Some(Some(0)));
+        assert_eq!(on(place(2000.0, 50.0, 900.0, 700.0)), Some(Some(1)));
+        // Its screen was unplugged.
+        assert_eq!(on(place(4000.0, 50.0, 900.0, 700.0)), None);
+    }
+
+    /// GitHub #238: Wayland has no screens to tell of yet at start-up.
+    #[test]
+    fn the_size_comes_back_before_the_screens_are_known() {
+        let (b, on) = place_on(place(0.0, 0.0, 900.0, 700.0), &[]).expect("a place");
+        assert_eq!((b.size, on), (size(px(900.0), px(700.0)), None));
+        assert!(place_on(place(0.0, 0.0, 10.0, 10.0), &[]).is_none());
+        assert!(place_on(place(f32::NAN, 0.0, 900.0, 700.0), &[]).is_none());
     }
 }
