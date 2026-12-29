@@ -70,7 +70,7 @@ python tools/patch_gpui.py
 cargo run --release -p kitab
 ```
 
-**Unsigned builds.** The downloads on Releases aren't code-signed yet (the Microsoft Store build is). Every release lists the SHA-256 checksum of each file. [Why aren't they signed?](#why-arent-the-downloads-signed)
+**Unsigned builds.** The downloads on Releases aren't code-signed yet (the Microsoft Store build is). Every release lists the SHA-256 checksum of each file. [Why aren't they signed?](#why-arent-the-downloads-signed) · [Code signing policy](CODE_SIGNING.md)
 
 On Windows, SmartScreen may say "Windows protected your PC": choose More info, then Run anyway.
 
@@ -372,6 +372,8 @@ Code signing costs money every year: Apple charges $99 a year, and Windows certi
 
 - **Windows:** get it from the [Microsoft Store](https://apps.microsoft.com/detail/9P530F6TRMQ1). Microsoft signs the Store build and keeps it up to date.
 - **Any download:** check it against the SHA-256 checksums published with each release, or build it from source.
+
+We are applying to [SignPath Foundation](https://signpath.org), which signs open-source projects for free, for the Windows downloads. The [Code signing policy](CODE_SIGNING.md) says what will be signed and who approves it.
 
 Signed downloads on every platform are the plan. [Supporting the project](#support) helps pay for the certificates.
 
