@@ -13,6 +13,12 @@
 #ifndef AppVersion
   #define AppVersion "0.0.0"
 #endif
+; The version as kitab.exe has it: a dry run's AppVersion ends in -dev.
+#if Pos("-", AppVersion) > 0
+  #define FileVersion Copy(AppVersion, 1, Pos("-", AppVersion) - 1)
+#else
+  #define FileVersion AppVersion
+#endif
 #ifndef Arch
   #define Arch "x64"
 #endif
@@ -26,6 +32,11 @@ AppName=Kitab Reader
 AppVersion={#AppVersion}
 AppVerName=Kitab Reader {#AppVersion}
 AppPublisher=t21 dev
+; Setup's file properties: the same product and version as kitab.exe, which
+; code signing checks (packaging/windows/signpath/setup.xml).
+VersionInfoVersion={#FileVersion}
+VersionInfoProductName=Kitab Reader
+VersionInfoProductTextVersion={#FileVersion}
 AppPublisherURL=https://kitab.t21.dev
 AppSupportURL=https://github.com/t21dev/kitab/issues
 AppUpdatesURL=https://github.com/t21dev/kitab/releases

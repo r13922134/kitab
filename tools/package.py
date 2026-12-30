@@ -17,6 +17,8 @@
            skipped with a note when its tool is missing.
 
 Run after tools/build_release.py: python tools/package.py <version>
+With --portable (Windows), only the portable zip is made again, from
+dist/Kitab as it is: release.yml does so once the programs there are signed.
 """
 import pathlib
 import os
@@ -56,7 +58,12 @@ def windows(v: str) -> None:
     shutil.copy2(REL / "kitab-cli.exe", app / "bin" / "kitab.exe")
     shutil.copy2(ROOT / "LICENSE", app / "LICENSE.txt")
     shutil.copy2(ROOT / "NOTICE", app / "NOTICE.txt")
-    # Portable: the same files plus `portable`, which keeps data in data\.
+    portable(v)
+
+
+def portable(v: str) -> None:
+    """The portable zip: dist/Kitab plus `portable`, which keeps data in data\\."""
+    app = DIST / "Kitab"
     zip_path = DIST / f"Kitab_{v}_{win_arch()}_portable.zip"
     with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
         for f in sorted(p for p in app.rglob("*") if p.is_file()):
@@ -337,10 +344,16 @@ def appimage(v: str, root: pathlib.Path) -> None:
 
 
 def main() -> int:
+    only_portable = "--portable" in sys.argv
+    if only_portable:
+        sys.argv.remove("--portable")
     if len(sys.argv) != 2:
         print(__doc__)
         return 2
     v = sys.argv[1].lstrip("v")
+    if only_portable:
+        portable(v)
+        return 0
     DIST.mkdir(exist_ok=True)
     if sys.platform == "win32":
         windows(v)

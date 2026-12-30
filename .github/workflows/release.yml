@@ -13,6 +13,10 @@ on:
         description: Build the downloads as workflow artifacts; don't publish
         type: boolean
         default: true
+      test_signing:
+        description: Sign the Windows files with SignPath's test certificate (dry run only)
+        type: boolean
+        default: false
 
 env:
   CARGO_TERM_COLOR: always
@@ -77,6 +81,12 @@ jobs:
         # below, for the Store only until it has proved itself.
         os: [windows-latest, macos-latest, macos-15-intel, ubuntu-22.04, ubuntu-22.04-arm]
     runs-on: ${{ matrix.os }}
+    env:
+      # Which SignPath policy signs the Windows files; empty: none. A release
+      # is only ever signed with release-signing, once the repository variable
+      # SIGNPATH_RELEASE is true. A dry run can try test-signing, which
+      # Windows doesn't trust.
+      SIGNING_POLICY: ${{ github.event_name == 'push' && (vars.SIGNPATH_RELEASE == 'true' && 'release-signing' || '') || (inputs.test_signing && 'test-signing' || '') }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -108,6 +118,8 @@ jobs:
           else
             echo "version=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)-dev" >> "$GITHUB_OUTPUT"
           fi
+          # As in the files' properties, which never say -dev.
+          echo "file_version=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)" >> "$GITHUB_OUTPUT"
       # Windows: C runtime linked in (no VC++ Redistributable needed). Builds
       # the kitab command (kitab-cli) too: bin\kitab.exe on Windows.
       - name: Build
@@ -117,6 +129,46 @@ jobs:
         run: python tools/check_imports.py target/release/kitab.exe target/release/kitab_shell.dll target/release/kitab-cli.exe
       - name: Package
         run: python tools/package.py ${{ steps.v.outputs.version }}
+      # Code signing (CODE_SIGNING.md), in two rounds: the programs, then the
+      # installer made from them. Off unless SIGNING_POLICY is set.
+      - name: Unsigned programs (Windows)
+        id: unsigned-app
+        if: runner.os == 'Windows' && env.SIGNING_POLICY != ''
+        uses: actions/upload-artifact@v7
+        with:
+          name: unsigned-app
+          path: |
+            dist/Kitab/kitab.exe
+            dist/Kitab/kitab_shell.dll
+            dist/Kitab/bin/kitab.exe
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
+      - name: Sign the programs (Windows)
+        if: runner.os == 'Windows' && env.SIGNING_POLICY != ''
+        uses: signpath/github-action-submit-signing-request@f6fab66967157cd0cb21458b70a4dcf0d0c273eb # v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: cf807c0f-6528-4bc8-8003-2fa9c6637fdf
+          project-slug: kitab
+          signing-policy-slug: ${{ env.SIGNING_POLICY }}
+          artifact-configuration-slug: app
+          github-artifact-id: ${{ steps.unsigned-app.outputs.artifact-id }}
+          # Each release request waits to be approved by hand in SignPath.
+          wait-for-completion-timeout-in-seconds: 7200
+          output-artifact-directory: signed/app
+          parameters: |
+            version: ${{ toJSON(steps.v.outputs.file_version) }}
+      - name: Use the signed programs (Windows)
+        if: runner.os == 'Windows' && env.SIGNING_POLICY != ''
+        shell: pwsh
+        run: |
+          $files = "kitab.exe", "kitab_shell.dll", "bin\kitab.exe"
+          foreach ($f in $files) { Copy-Item "signed\app\$f" "dist\Kitab\$f" -Force -ErrorAction Stop }
+          ./tools/check_signatures.ps1 -Files ($files | % { "dist\Kitab\$_" }) -AllowUntrusted:($env:SIGNING_POLICY -eq "test-signing")
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python tools/package.py ${{ steps.v.outputs.version }} --portable
+          exit $LASTEXITCODE
       - name: Installer (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
@@ -126,6 +178,38 @@ jobs:
           $arch = if ("${{ runner.arch }}" -eq "ARM64") { "arm64" } else { "x64" }
           & $iscc "/DAppVersion=${{ steps.v.outputs.version }}" "/DArch=$arch" "/DSourceDir=..\..\dist\Kitab" packaging\windows\kitab.iss
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Unsigned installer (Windows)
+        id: unsigned-setup
+        if: runner.os == 'Windows' && env.SIGNING_POLICY != ''
+        uses: actions/upload-artifact@v7
+        with:
+          name: unsigned-setup
+          path: dist/*_setup.exe
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
+      - name: Sign the installer (Windows)
+        if: runner.os == 'Windows' && env.SIGNING_POLICY != ''
+        uses: signpath/github-action-submit-signing-request@f6fab66967157cd0cb21458b70a4dcf0d0c273eb # v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: cf807c0f-6528-4bc8-8003-2fa9c6637fdf
+          project-slug: kitab
+          signing-policy-slug: ${{ env.SIGNING_POLICY }}
+          artifact-configuration-slug: setup
+          github-artifact-id: ${{ steps.unsigned-setup.outputs.artifact-id }}
+          # Each release request waits to be approved by hand in SignPath.
+          wait-for-completion-timeout-in-seconds: 7200
+          output-artifact-directory: signed/setup
+          parameters: |
+            version: ${{ toJSON(steps.v.outputs.file_version) }}
+      - name: Use the signed installer (Windows)
+        if: runner.os == 'Windows' && env.SIGNING_POLICY != ''
+        shell: pwsh
+        run: |
+          Copy-Item signed\setup\*_setup.exe dist\ -Force -ErrorAction Stop
+          ./tools/check_signatures.ps1 -Files (Get-ChildItem dist\*_setup.exe).FullName -AllowUntrusted:($env:SIGNING_POLICY -eq "test-signing")
+          exit $LASTEXITCODE
       # The Microsoft Store package: uploaded in Partner Center by hand (the
       # Store signs it), so it's a workflow artifact, not a release download.
       - name: Store package (Windows)
@@ -310,6 +394,7 @@ jobs:
           REPO: ${{ github.repository }}
           ID: ${{ needs.create-release.outputs.release_id }}
           TAG: ${{ github.ref_name }}
+          SIGNED: ${{ vars.SIGNPATH_RELEASE }}
         run: |
           mkdir dl
           gh api "repos/$REPO/releases/$ID/assets" --paginate --jq '.[] | "\(.id)\t\(.name)"' |
@@ -317,6 +402,11 @@ jobs:
               [ "$name" = "SHA256SUMS.txt" ] && continue
               gh api -H "Accept: application/octet-stream" "repos/$REPO/releases/assets/$asset" > "dl/$name"
             done
+          # Signing refused, or not approved in time: stay a draft until the
+          # failed jobs are run again, rather than go out without Windows.
+          if [ "$SIGNED" = "true" ] && ! ls dl/*_setup.exe dl/*_portable.zip; then
+            echo "::error::The signed Windows files are missing"; exit 1
+          fi
           (cd dl && sha256sum -- * | sort -k2) > SHA256SUMS.txt
           cat SHA256SUMS.txt
           # A re-run (one system's build re-run after the rest published)

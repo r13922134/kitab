@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SignPath artifact configuration "app": Kitab's own programs, signed before
+     they go into the installer and the portable zip. Paste changes into
+     SignPath by hand; release.yml only names the configuration. -->
+<artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
+  <parameters>
+    <parameter name="version" required="true" />
+  </parameters>
+  <zip-file>
+    <pe-file-set product-name="Kitab Reader" product-version="${version}">
+      <include path="kitab.exe" />
+      <include path="kitab_shell.dll" />
+      <include path="bin/kitab.exe" />
+      <for-each>
+        <authenticode-sign />
+      </for-each>
+    </pe-file-set>
+  </zip-file>
+</artifact-configuration>
