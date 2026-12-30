@@ -3620,6 +3620,7 @@ dependencies = [
  "kitab-core",
  "mupdf",
  "mupdf-sys",
+ "percent-encoding",
  "roxmltree 0.21.2",
  "rustybuzz 0.20.1",
  "serde_json",
