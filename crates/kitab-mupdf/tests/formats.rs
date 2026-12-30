@@ -353,9 +353,8 @@ fn fixed_spine_pages_keep_their_own_viewports() {
             (original.width, original.height)
         );
         engine().close(id);
-        std::fs::remove_file(path).unwrap();
     }
-    std::fs::remove_dir(dir).unwrap();
+    let _ = std::fs::remove_dir_all(dir);
 }
 
 #[test]
