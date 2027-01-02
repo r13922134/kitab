@@ -28,8 +28,27 @@ pub struct EpubMeta {
 /// The most an entry we read may hold, packed or unpacked.
 const MAX_ENTRY: u64 = 8 << 20;
 
+/// An entry's XML as text. EPUB allows UTF-8 or UTF-16, and UTF-16 starts
+/// with its byte order mark (MuPDF reads both).
 fn text(bytes: Vec<u8>) -> String {
-    String::from_utf8_lossy(&bytes).into_owned()
+    let utf16 = |be: bool| {
+        let units = bytes[2..].chunks_exact(2).map(|u| {
+            let u = [u[0], u[1]];
+            if be {
+                u16::from_be_bytes(u)
+            } else {
+                u16::from_le_bytes(u)
+            }
+        });
+        char::decode_utf16(units)
+            .map(|c| c.unwrap_or(char::REPLACEMENT_CHARACTER))
+            .collect()
+    };
+    match bytes.get(..2) {
+        Some([0xFE, 0xFF]) => utf16(true),
+        Some([0xFF, 0xFE]) => utf16(false),
+        _ => String::from_utf8_lossy(&bytes).into_owned(),
+    }
 }
 
 /// `width=600, height=800` (an OPF `rendition:viewport` or an XHTML viewport meta).
@@ -192,6 +211,61 @@ mod tests {
             viewport_meta(r#"<br><meta name="viewport" content="width=600, height=800">"#),
             Some((600.0, 800.0))
         );
+    }
+
+    /// `s` in UTF-16 with its byte order mark, as an EPUB may store its XML.
+    fn utf16(s: &str, big_endian: bool) -> Vec<u8> {
+        let mut out = if big_endian {
+            vec![0xFE, 0xFF]
+        } else {
+            vec![0xFF, 0xFE]
+        };
+        for unit in s.encode_utf16() {
+            out.extend(if big_endian {
+                unit.to_be_bytes()
+            } else {
+                unit.to_le_bytes()
+            });
+        }
+        out
+    }
+
+    /// XML in an EPUB may be UTF-16 as well as UTF-8; MuPDF reads both, so
+    /// a right-to-left fixed-layout book in UTF-16 must not lose its layout.
+    #[test]
+    fn a_utf16_package_is_read() {
+        let container = r#"<?xml version="1.0" encoding="UTF-16"?><container xmlns="urn:oasis:names:tc:opendocument:xmlns:container" version="1.0"><rootfiles><rootfile full-path="OPS/book.opf" media-type="application/oebps-package+xml"/></rootfiles></container>"#;
+        let opf = r#"<?xml version="1.0" encoding="UTF-16"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="id"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="id">urn:example:utf16</dc:identifier><dc:title>漫画</dc:title><dc:language>ja</dc:language><meta property="rendition:layout">pre-paginated</meta></metadata><manifest><item id="a" href="a.xhtml" media-type="application/xhtml+xml"/><item id="b" href="b.xhtml" media-type="application/xhtml+xml"/></manifest><spine page-progression-direction="rtl"><itemref idref="a"/><itemref idref="b"/></spine></package>"#;
+        let page = |w, h| {
+            format!(
+                r#"<?xml version="1.0" encoding="UTF-16"?><html xmlns="http://www.w3.org/1999/xhtml"><head><title>頁</title><meta name="viewport" content="width={w}, height={h}"/></head><body><p>頁</p></body></html>"#
+            )
+        };
+        let dir = std::env::temp_dir().join(format!("kitab-epub-utf16-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        for big_endian in [false, true] {
+            let files = [
+                ("META-INF/container.xml", utf16(container, big_endian)),
+                ("OPS/book.opf", utf16(opf, big_endian)),
+                ("OPS/a.xhtml", utf16(&page(900, 1200), big_endian)),
+                ("OPS/b.xhtml", utf16(&page(1800, 1200), big_endian)),
+            ];
+            let files: Vec<(&str, &[u8])> = files.iter().map(|(n, d)| (*n, d.as_slice())).collect();
+            let path = dir.join(format!("book-{big_endian}.epub"));
+            std::fs::write(&path, crate::zip::tests::stored(&files)).expect("write");
+            assert_eq!(
+                read(&path),
+                Some(EpubMeta {
+                    fixed_layout: true,
+                    viewport: Some((900.0, 1200.0)),
+                    spine_viewports: vec![(900.0, 1200.0), (1800.0, 1200.0)],
+                    right_to_left: true,
+                    spine_items: 2,
+                }),
+                "big endian: {big_endian}"
+            );
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

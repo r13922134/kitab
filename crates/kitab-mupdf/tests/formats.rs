@@ -1341,6 +1341,61 @@ fn the_packages_cover_picture_fills_the_page() {
     }
 }
 
+/// An EPUB may keep its XML in UTF-16. MuPDF opens such a book; the layout,
+/// viewports and reading direction its package declares still apply.
+#[test]
+fn a_utf16_fixed_layout_book_keeps_its_layout() {
+    fn utf16(s: &str) -> Vec<u8> {
+        let mut out = vec![0xFF, 0xFE];
+        s.encode_utf16().for_each(|u| out.extend(u.to_le_bytes()));
+        out
+    }
+    let decl = r#"<?xml version="1.0" encoding="UTF-16"?>"#;
+    let dir = std::env::temp_dir().join(format!("kitab-utf16-epub-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("manga.epub");
+    let mut entries = vec![
+        ("mimetype".to_string(), b"application/epub+zip".to_vec()),
+        (
+            "META-INF/container.xml".into(),
+            utf16(&format!(
+                r#"{decl}<container xmlns="urn:oasis:names:tc:opendocument:xmlns:container" version="1.0"><rootfiles><rootfile full-path="OPS/book.opf" media-type="application/oebps-package+xml"/></rootfiles></container>"#
+            )),
+        ),
+        (
+            "OPS/book.opf".into(),
+            utf16(&format!(
+                r#"{decl}<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="id"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="id">urn:example:utf16</dc:identifier><dc:title>漫画</dc:title><dc:language>ja</dc:language><meta property="dcterms:modified">2026-01-01T00:00:00Z</meta><meta property="rendition:layout">pre-paginated</meta></metadata><manifest><item id="n" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/><item id="a" href="0.xhtml" media-type="application/xhtml+xml"/><item id="b" href="1.xhtml" media-type="application/xhtml+xml"/></manifest><spine page-progression-direction="rtl"><itemref idref="a"/><itemref idref="b"/></spine></package>"#
+            )),
+        ),
+        (
+            "OPS/nav.xhtml".into(),
+            utf16(&format!(
+                r#"{decl}<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops"><head><title>目次</title></head><body><nav epub:type="toc"><ol><li><a href="0.xhtml">一</a></li><li><a href="1.xhtml">二</a></li></ol></nav></body></html>"#
+            )),
+        ),
+    ];
+    let sizes = [(320, 640), (760, 320)];
+    for (i, (w, h)) in sizes.iter().enumerate() {
+        let x = format!(
+            r#"{decl}<html xmlns="http://www.w3.org/1999/xhtml"><head><title>頁</title><meta name="viewport" content="width={w}, height={h}"/></head><body><p>Leaf {i}</p></body></html>"#
+        );
+        entries.push((format!("OPS/{i}.xhtml"), utf16(&x)));
+    }
+    std::fs::write(&path, stored_zip(&entries)).unwrap();
+    let (id, info) = engine().open(&path, None).unwrap();
+    assert!(!info.reflowable);
+    assert!(info.right_to_left);
+    assert_eq!(info.page_count, 2);
+    for (i, (w, h)) in sizes.into_iter().enumerate() {
+        let s = info.page_sizes[i];
+        assert_eq!((s.w, s.h), ((w + 40) as f32, (h + 40) as f32));
+    }
+    assert!(ink_ratio(&page_one(id)) > 0.);
+    engine().close(id);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// GitHub #232: a fixed-layout book's pages keep the sizes the book gave its
 /// pictures; only a flowing book's cover grows.
 #[test]
